@@ -123,6 +123,7 @@ export default {
     const url = new URL(request.url);
     try {
       if (url.pathname === "/health") return health(env);
+      if (url.pathname === "/health") return json({ ok: true, deployedFrom: "github", build: "2026-12-07-1" });
       if (url.pathname === "/hooks/job-folders") return await handleJobFolders(request, env, { at, json });
       if (url.pathname === "/admin/job-folders") return await handleRestructure(request, env, { at, json });
       if (url.pathname.startsWith("/enquiry/")) return await handleEnquiry(request, env, ctx, url, { at, upload, page, notice, json, esc, first, clean, ukNow, OFFICE_EMAIL, OFFICE_PHONE, LOGO: INV_LOGO });
