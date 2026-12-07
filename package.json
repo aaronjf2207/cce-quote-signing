@@ -1,0 +1,17 @@
+{
+  "name": "cce-quote-signing",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "deploy": "wrangler deploy",
+    "build": "esbuild src/index.js --bundle --format=esm --outfile=dist/worker.js"
+  },
+  "dependencies": {
+    "pdf-lib": "^1.17.1",
+    "qrcode-generator": "^2.0.4"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "wrangler": "^4.0.0"
+  }
+}
