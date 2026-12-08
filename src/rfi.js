@@ -2,6 +2,7 @@
 //   GET  /rfi/<token>            the form: only the client RFIs on this job, pre-filled with anything we already hold
 //   GET  /rfi/<token>/letter     branded PDF with a button + QR code to the form
 //   POST /rfi/<token>/prepare    Airtable automation: builds the letter PDF onto the job and marks it Ready to send
+//   POST /admin/rfi-manual       Claude Project: RFI pack for a job we send ourselves (no automatic emails)
 //   POST /rfi/<token>/save       save progress (the client can come back any time)
 //   POST /rfi/<token>/file?rfi=… upload one file for one RFI (max 5 MB) → the RFI's Files (+ the matching job field)
 //   POST /rfi/<token>/submit     send what's filled in → each answered RFI marked Received; the rest stay open
@@ -345,4 +346,80 @@ F.addEventListener('submit',async ev=>{ev.preventDefault();err.style.display='no
  catch(e){btn.disabled=false;btn.textContent='Save and submit form';show(e.message)}});
 })();
 </script>`;
+}
+
+// ------------------------------------------------------------------ RFI pack sent by hand (admin, used by the Claude Project)
+//   POST /admin/rfi-manual  header x-admin-key   body {"jobId":"rec…"}
+// For jobs we want to send RFIs to ourselves (e.g. the client never did the online info form).
+// Marks the job "Sent manually" FIRST, so the automatic RFI emails never fire for it, then makes sure the job has its
+// RFIs (ticks Make RFI List and waits for them), gives it a private form link, marks the client RFIs Requested
+// (due in 14 days) and attaches the branded RFI PDF to the job. Returns the PDF and form links. Nothing is emailed.
+const MANUAL = "Sent manually";
+const MAKE_LIST = "flduxGdcWbJJVXknA";
+const R_DUE = "fldD9Oz9zKad60lcr";
+export async function handleRfiManual(request, env, url, D) {
+  if (request.method !== "POST") return D.json({ error: "Method not allowed" }, 405);
+  if (!env.ADMIN_KEY || request.headers.get("x-admin-key") !== env.ADMIN_KEY) return D.json({ error: "Not authorised" }, 403);
+  const b = await request.json().catch(() => ({}));
+  if (!/^rec[A-Za-z0-9]{14}$/.test(b.jobId || "")) return D.json({ ok: false, error: "jobId missing" }, 400);
+  const getJob = async () => (await D.at(env, `${T_JOBS}/${b.jobId}?returnFieldsByFieldId=true`));
+  let job = await getJob();
+  let jf = job.fields;
+  const status = (jf[RF.status] && jf[RF.status].name) || jf[RF.status] || "";
+  if (["Ready to send", "Sent"].includes(status)) {
+    return D.json({ ok: false, error: `This job's RFI form has already gone out automatically (RFI Form Status: ${status}). Use the existing form link / PDF on the job.` }, 409);
+  }
+  if (!formTypeOf(jf)) {
+    return D.json({ ok: false, error: "RFI Form Type is blank: fill in the number of houses / apartments / commercial units on the job first, so the right Domestic / Commercial / Mixed use list is used." }, 400);
+  }
+  // 1. block the automatic emails before anything else can trigger them
+  if (status !== MANUAL) await patchJob(env, job, D, { [RF.status]: MANUAL });
+  // 2. RFIs: create them if the job has none yet
+  if (!(jf[RF.rfis] || []).length) {
+    await patchJob(env, job, D, { [MAKE_LIST]: true });
+    for (let i = 0; i < 12 && !(jf[RF.rfis] || []).length; i++) {
+      await new Promise((r) => setTimeout(r, 2500));
+      job = await getJob(); jf = job.fields;
+    }
+    if (!(jf[RF.rfis] || []).length) {
+      return D.json({ ok: false, error: "The job has no RFIs yet. Make RFI List is ticked – the RFI automation normally adds them within a minute (it skips civils-only and Electrical (subcontract) jobs). Try again shortly." }, 202);
+    }
+  }
+  // 3. private form link
+  let token = jf[RF.token];
+  if (!token) {
+    const abc = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-";
+    const bytes = crypto.getRandomValues(new Uint8Array(32));
+    token = Array.from(bytes, (x) => abc[x % 64]).join("");
+    await patchJob(env, job, D, { [RF.token]: token });
+    job = await getJob(); jf = job.fields;
+  }
+  // 4. client RFIs still "To request" -> Requested, due in 14 days
+  const today = new Date(), iso = (d) => d.toISOString().slice(0, 10);
+  const due = new Date(today.getTime() + 14 * 86400000);
+  const ids = jf[RF.rfis] || [];
+  let requested = 0;
+  for (let i = 0; i < ids.length; i += 40) {
+    const formula = encodeURIComponent(`OR(${ids.slice(i, i + 40).map((x) => `RECORD_ID()='${x}'`).join(",")})`);
+    const recs = (await D.at(env, `${T_RFIS}?filterByFormula=${formula}&returnFieldsByFieldId=true`)).records
+      .filter((r) => (r.fields[R.by] || "Client") === "Client" && (r.fields[R.status] || "To request") === "To request");
+    for (let k = 0; k < recs.length; k += 10) {
+      const batch = recs.slice(k, k + 10).map((r) => ({ id: r.id, fields: { [R.status]: "Requested", [R.requested]: iso(today), [R_DUE]: iso(due) } }));
+      await D.at(env, T_RFIS, { method: "PATCH", body: JSON.stringify({ records: batch, typecast: true }) });
+      requested += batch.length;
+    }
+  }
+  // 5. the branded PDF onto the job
+  const link = `${url.origin}/rfi/${token}`;
+  const items = await loadRfis(env, job, D, true);
+  const pdf = await buildLetterPdf(D, jf, link, items, false);
+  const fname = `${jf[J.ref] || "Job"} - Design information (RFI) form.pdf`;
+  await D.at(env, `${T_JOBS}/${job.id}`, { method: "PATCH", body: JSON.stringify({ fields: { [RF.pdf]: [] } }) });
+  await D.upload(env, job.id, RF.pdf, pdf, "application/pdf", fname);
+  return D.json({
+    ok: true, job: jf[J.ref] || "", site: jf[J.siteName] || "", formType: formTypeOf(jf),
+    clientItems: items.length, openItems: items.filter((r) => r.open).length, newlyRequested: requested,
+    formLink: link, pdfLink: `${link}/letter`, pdfFileName: fname,
+    note: "Nothing was emailed. RFI Form Status is 'Sent manually', so the automatic RFI emails will not fire for this job.",
+  });
 }

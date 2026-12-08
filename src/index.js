@@ -17,7 +17,7 @@ import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 import { handleInfo, T_JOBS } from "./info.js";
 import { handleJobFolders, handleRestructure } from "./folders.js";
 import { handleEnquiry } from "./enquiry.js";
-import { handleRfi } from "./rfi.js";
+import { handleRfi, handleRfiManual } from "./rfi.js";
 import { INV_LOGO, HEADER_LOGO } from "./assets.js";
 
 const BASE = "appHo9L8pJ43Eivy7";
@@ -127,6 +127,7 @@ export default {
       if (url.pathname === "/hooks/job-folders") return await handleJobFolders(request, env, { at, json });
       if (url.pathname === "/admin/job-folders") return await handleRestructure(request, env, { at, json });
       if (url.pathname.startsWith("/enquiry/")) return await handleEnquiry(request, env, ctx, url, { at, upload, page, notice, json, esc, first, clean, ukNow, OFFICE_EMAIL, OFFICE_PHONE, LOGO: INV_LOGO });
+      if (url.pathname === "/admin/rfi-manual") return await handleRfiManual(request, env, url, { at, upload, page, notice, json, esc, first, clean, ukNow, OFFICE_EMAIL, OFFICE_PHONE, LOGO: INV_LOGO });
       if (url.pathname.startsWith("/rfi/")) return await handleRfi(request, env, ctx, url, { at, upload, page, notice, json, esc, first, clean, ukNow, OFFICE_EMAIL, OFFICE_PHONE, LOGO: INV_LOGO });
       if (url.pathname.startsWith("/info/")) return await handleInfo(request, env, ctx, url, { at, upload, page, notice, json, esc, first, clean, ukNow, OFFICE_EMAIL, OFFICE_PHONE, LOGO: INV_LOGO });
       const m = url.pathname.match(/^\/q\/([A-Za-z0-9_-]{20,64})(\/(pdf|accept|signed|upload|invoice))?\/?$/);
