@@ -210,7 +210,11 @@ async function buildLetterPdf(D, jf, link, all, update) {
   let y = H - 60;
   pg.drawText("Design information", { x: Lm, y, size: 22, font: P.bold, color: GREEN }); y -= 22;
   const ftype = formTypeOf(jf);
-  pg.drawText(ftype ? `${ftype} RFI: what we need from you to design your connection` : "what we need from you to design your connection", { x: Lm, y, size: 13, font: P.font, color: DARK }); y -= 16;
+  // keep the subtitle clear of the logo (logo sits in the top-right 160pt + gap)
+  const sub = ftype ? `${ftype} RFI: what we need from you to design your connection` : "What we need from you to design your connection";
+  const subLines = wrap(sub, P.font, 13, TW - 180);
+  for (const l of subLines) { pg.drawText(l, { x: Lm, y, size: 13, font: P.font, color: DARK }); y -= 16; }
+  y = Math.min(y, H - 32 - 56.5 - 10);
   pg.drawRectangle({ x: Lm, y: y - 12, width: TW, height: 3, color: ORANGE }); y -= 38;
   for (const [k, v] of [["Our reference", ref], ["Project / site", site], ["For", D.clean([jf[J.contact], jf[J.company]].filter(Boolean).join(", "))], ["Date", today]]) {
     if (!v) continue; pg.drawText(k, { x: Lm, y, size: 10, font: P.bold, color: GREY }); pg.drawText(v, { x: Lm + 110, y, size: 10.5, font: P.font, color: DARK }); y -= 16;
