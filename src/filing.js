@@ -85,6 +85,9 @@ const FIELD_NAMES = {
   fldSIr34amvcpYwTk: "Signed PDF", fldgrhUPIO0NKYmfn: "Invoice PDF", fldYpsLwMw1zaa1pL: "Files",
 };
 const MAX_BYTES = 200 * 1024 * 1024;
+// checked before the general folder rules
+const PRE_RULES = [[/official copy|title (plan|register)|land registry|\bdeeds?\b/i, "Wayleaves and legals"]];
+const pick = (text) => { for (const [re, t] of PRE_RULES) if (re.test(text)) return t; return classify(text); };
 
 // ---------------------------------------------------------------- QuickXorHash (what SharePoint reports)
 export function quickXorHash(bytes) {
@@ -165,9 +168,9 @@ export async function runFileSync(env, D, opts = {}) {
           let sub = folder, lab = label;
           if (src.key === "RFIs") {
             const item = String(r.fields[src.itemName] || "RFI");
-            sub = classify(`${item} ${a.filename}`) || "Client Docs";
+            sub = pick(`${item} ${a.filename}`) || "Client Docs";
             lab = item.length > 40 ? item.slice(0, 40).replace(/[ ,.-]+$/, "") : item;
-          } else if (!sub) sub = classify(a.filename) || "Client Docs";
+          } else if (!sub) sub = pick(a.filename) || "Client Docs";
           todo.push({ a, src, fid, rec: r.id, jobIds, sub, label: lab, logId: prev?.id });
         }
       }
