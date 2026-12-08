@@ -6,3 +6,7 @@ main = "src/index.js"
 compatibility_date = "2024-11-01"
 workers_dev = true
 keep_vars = true
+
+# SharePoint filing (src/filing.js) runs every 10 minutes. Set FILE_SYNC_OFF=1 in Cloudflare to pause it.
+[triggers]
+crons = ["*/10 * * * *"]
