@@ -31,7 +31,7 @@ export function folderName(ref, site, client) {
 }
 const folderUrl = (path, name) => `${SITE_DOCS}/${path.split("/").map(encodeURIComponent).join("/")}/${encodeURIComponent(name)}`;
 
-async function graphToken(env) {
+export async function graphToken(env) {
   const r = await fetch(`https://login.microsoftonline.com/${env.MS_TENANT_ID}/oauth2/v2.0/token`, {
     method: "POST",
     headers: { "content-type": "application/x-www-form-urlencoded" },
@@ -92,7 +92,7 @@ export async function handleJobFolders(request, env, D) {
 }
 
 // ------------------------------------------------------------------ re-sort existing job folders (admin)
-function graphFn(token) {
+export function graphFn(token) {
   return async (p, o = {}) => {
     const r = await fetch(`https://graph.microsoft.com/v1.0/drives/${DRIVE}/${p}`, {
       ...o, headers: { Authorization: `Bearer ${token}`, "content-type": "application/json", ...(o.headers || {}) },
