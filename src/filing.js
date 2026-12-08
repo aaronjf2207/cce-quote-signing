@@ -133,7 +133,7 @@ function b64url(s) { return btoa(unescape(encodeURIComponent(s))).replace(/=+$/,
 export async function runFileSync(env, D, opts = {}) {
   const { at } = D;
   const dryRun = !!opts.dryRun;
-  const max = Math.max(1, Math.min(Number(opts.max) || 8, 50));
+  const max = Math.max(1, Math.min(Number(opts.max) || 4, 6)); // Cloudflare allows ~50 calls per run; each file takes ~7
   const started = Date.now();
   const report = { dryRun, filed: [], duplicates: [], exceptions: [], wouldFile: [], waitingForFolder: 0, remaining: 0 };
 

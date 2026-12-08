@@ -132,7 +132,7 @@ export default {
   // every 10 minutes: file new attachments into the jobs' SharePoint folders (see filing.js)
   async scheduled(event, env, ctx) {
     if (env.FILE_SYNC_OFF === "1") return;
-    ctx.waitUntil(runFileSync(env, { at, json }, { max: 8 }).then((r) => console.log("file-sync", JSON.stringify({ filed: r.filed.length, dup: r.duplicates.length, exc: r.exceptions.length, remaining: r.remaining }))).catch((e) => console.error("file-sync failed", e)));
+    ctx.waitUntil(runFileSync(env, { at, json }, { max: 4 }).then((r) => console.log("file-sync", JSON.stringify({ filed: r.filed.length, dup: r.duplicates.length, exc: r.exceptions.length, remaining: r.remaining }))).catch((e) => console.error("file-sync failed", e)));
   },
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
