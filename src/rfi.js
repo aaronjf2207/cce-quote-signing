@@ -253,17 +253,22 @@ async function buildLetterPdf(D, jf, link, all, update) {
     if (y < 120) { pg = P.doc.addPage([W, H]); y = H - 60; }
     pg.drawText(c, { x: Lm, y, size: 10.5, font: P.bold, color: DARK }); y -= 15;
     for (const it of list) {
-      const tail = it.open ? (it.optional ? " (if applicable)" : "") : (it.na ? " – not applicable" : " – received");
+      const tail = it.open ? (it.optional ? " (if applicable)" : "") : (it.na ? " – not required" : " – received");
       const ls = wrap(D.clean(it.name + tail), P.font, 10, TW - 18);
       if (y - ls.length * 13 < 70) { pg = P.doc.addPage([W, H]); y = H - 60; }
       const bx = Lm, byy = y - 2, bs = 9;
       if (it.open) pg.drawRectangle({ x: bx, y: byy, width: bs, height: bs, borderColor: ORANGE, borderWidth: 1.2 });
+      else if (it.na) pg.drawRectangle({ x: bx, y: byy, width: bs, height: bs, borderColor: rgb(0.75, 0.75, 0.75), borderWidth: 1 });
       else {
         pg.drawRectangle({ x: bx, y: byy, width: bs, height: bs, color: GREEN });
         pg.drawLine({ start: { x: bx + 2, y: byy + 4.6 }, end: { x: bx + 3.9, y: byy + 2.4 }, thickness: 1.4, color: rgb(1, 1, 1) });
         pg.drawLine({ start: { x: bx + 3.9, y: byy + 2.4 }, end: { x: bx + 7.2, y: byy + 7 }, thickness: 1.4, color: rgb(1, 1, 1) });
       }
-      ls.forEach((l, i) => pg.drawText(l, { x: Lm + 18, y: y - i * 13, size: 10, font: P.font, color: it.open ? DARK : GREY }));
+      ls.forEach((l, i) => {
+        pg.drawText(l, { x: Lm + 18, y: y - i * 13, size: 10, font: P.font, color: it.open ? DARK : GREY });
+        // not required: line through the wording instead of a tick
+        if (it.na) pg.drawLine({ start: { x: Lm + 18, y: y - i * 13 + 3.4 }, end: { x: Lm + 18 + P.font.widthOfTextAtSize(l, 10), y: y - i * 13 + 3.4 }, thickness: 0.8, color: GREY });
+      });
       y -= ls.length * 13 + 5;
     }
     y -= 6;
