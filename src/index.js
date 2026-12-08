@@ -127,6 +127,20 @@ export default {
       if (url.pathname === "/hooks/job-folders") return await handleJobFolders(request, env, { at, json });
       if (url.pathname === "/admin/job-folders") return await handleRestructure(request, env, { at, json });
       if (url.pathname.startsWith("/enquiry/")) return await handleEnquiry(request, env, ctx, url, { at, upload, page, notice, json, esc, first, clean, ukNow, OFFICE_EMAIL, OFFICE_PHONE, LOGO: INV_LOGO });
+      if (url.pathname === "/admin/attach") {
+        // Admin: attach a file to any record's attachment field. POST raw bytes,
+        // ?record=rec…&field=fld…&filename=… (max 5 MB, Airtable's limit for direct uploads)
+        if (request.method !== "POST") return json({ error: "Method not allowed" }, 405);
+        if (!env.ADMIN_KEY || request.headers.get("x-admin-key") !== env.ADMIN_KEY) return json({ error: "Not authorised" }, 403);
+        const rec = url.searchParams.get("record") || "", fld = url.searchParams.get("field") || "";
+        const name = clean(url.searchParams.get("filename") || "file").slice(0, 150);
+        if (!/^rec[A-Za-z0-9]{14}$/.test(rec) || !/^fld[A-Za-z0-9]{14}$/.test(fld)) return json({ ok: false, error: "record / field missing" }, 400);
+        const bytes = new Uint8Array(await request.arrayBuffer());
+        if (!bytes.length || bytes.length > 5 * 1024 * 1024) return json({ ok: false, error: "File must be between 1 byte and 5 MB" }, 400);
+        const type = request.headers.get("content-type") || "application/octet-stream";
+        await upload(env, rec, fld, bytes, type, name);
+        return json({ ok: true, record: rec, field: fld, filename: name, bytes: bytes.length });
+      }
       if (url.pathname === "/admin/rfi-manual") return await handleRfiManual(request, env, url, { at, upload, page, notice, json, esc, first, clean, ukNow, OFFICE_EMAIL, OFFICE_PHONE, LOGO: INV_LOGO });
       if (url.pathname.startsWith("/rfi/")) return await handleRfi(request, env, ctx, url, { at, upload, page, notice, json, esc, first, clean, ukNow, OFFICE_EMAIL, OFFICE_PHONE, LOGO: INV_LOGO });
       if (url.pathname.startsWith("/info/")) return await handleInfo(request, env, ctx, url, { at, upload, page, notice, json, esc, first, clean, ukNow, OFFICE_EMAIL, OFFICE_PHONE, LOGO: INV_LOGO });
