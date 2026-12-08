@@ -35,7 +35,7 @@ const Q = {
   vat: "fldQg6rO4BaRsqYlP", gross: "fld80pKrLxoTsiR8B", pdf: "fldtcP8M0sq4ZiCmj",
   token: "fld7w9psHJ47tqID0", hash: "fldKHwvMUegXS8ptd", firstViewed: "fldGpdjMbhoqswtuH",
   views: "fldBzVqWPBq1GkupG", acceptances: "fldZ5a8OC9qDu9qqV", word: "fldHrwbpnEnVzvhZn",
-  payTerms: "fldjMLEji77YYdFWE", rc: "fld7uRTsUwg3Wc2aG", vatT: "fldqG9WVO0MiZobGS", sageCode: "fldGSfqiJLSzI8iYn", invoices: "fldU1tZimYDWwr94B", postcode: "fldEf9OlTWX9a6uxQ", client: "fldGdImsQiXaHKL16",
+  payTerms: "fldjMLEji77YYdFWE", rc: "fld7uRTsUwg3Wc2aG", vatT: "fldqG9WVO0MiZobGS", sageCode: "fldGSfqiJLSzI8iYn", invoices: "fldU1tZimYDWwr94B", jobs: "fldw6KWPZHcQ3recG", postcode: "fldEf9OlTWX9a6uxQ", client: "fldGdImsQiXaHKL16",
 };
 const A = {
   name: "fldVZsN6hU4GikjSy", quote: "fldHxoOLSdDGMDPn1", signedAt: "fldy33x7TFWK0PoEg",
@@ -52,6 +52,15 @@ const A = {
 };
 
 const T_INV = "tblIcv0l6qErmOfrh";
+const JB = { basisInUse: "fldtD9413jby3ucvB", quotes: "fldl8dXScpcgqQxaX" };
+const ON_COMPLETION_TERMS = "100% On completion of works (payment within 30 days)";
+// Payment basis of the job a quote belongs to: "On completion" (civils / drainage) or "Up front (deposit)"
+async function jobBasis(env, jobId) {
+  if (!jobId) return "";
+  const j = await at(env, `${T_JOBS}/${jobId}?returnFieldsByFieldId=true`);
+  const v = j.fields[JB.basisInUse];
+  return String((v && v.name) || v || "");
+}
 const T_CLIENTS = "tbluVLYOklvqo4Kri";
 const CL = { company: "fldcD1v4AYaZv3FVz", address: "fldNp3dsY4Dx9LNTi", sage: "fldFnRuyQqEH8qZNq", email: "fldqLqzHXdWEosA39", phone: "fldBGWDOROs5KTNTn", contact: "fldJZRYHNfZWbjzDn" };
 const I = {
@@ -123,8 +132,9 @@ export default {
     const url = new URL(request.url);
     try {
       if (url.pathname === "/health") return health(env);
-      if (url.pathname === "/version") return json({ ok: true, deployedFrom: "github", build: "2026-12-07-1" });
+      if (url.pathname === "/version") return json({ ok: true, deployedFrom: "github", build: "2026-12-08-1" });
       if (url.pathname === "/hooks/job-folders") return await handleJobFolders(request, env, { at, json });
+      if (url.pathname === "/hooks/works-complete") return await handleWorksComplete(request, env);
       if (url.pathname === "/admin/job-folders") return await handleRestructure(request, env, { at, json });
       if (url.pathname.startsWith("/enquiry/")) return await handleEnquiry(request, env, ctx, url, { at, upload, page, notice, json, esc, first, clean, ukNow, OFFICE_EMAIL, OFFICE_PHONE, LOGO: INV_LOGO });
       if (url.pathname === "/admin/attach") {
@@ -255,6 +265,36 @@ function parseTerms(text) {
     { pct: 25, stage: "48 hours prior to energisation" }];
 }
 const num2 = (n) => Number(n || 0).toLocaleString("en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+// POST /hooks/works-complete  header x-hook-key: <FOLDER_HOOK_KEY>  body {"jobId":"rec…"}
+// Airtable automation: a job's "35 Works complete" stage was set to Done.
+// On-completion jobs get one invoice for the full value of their accepted quote.
+async function handleWorksComplete(request, env) {
+  if (request.method !== "POST") return json({ error: "Method not allowed" }, 405);
+  if (!env.FOLDER_HOOK_KEY || request.headers.get("x-hook-key") !== env.FOLDER_HOOK_KEY) return json({ error: "Not authorised" }, 403);
+  const { jobId } = await request.json().catch(() => ({}));
+  if (!/^rec[A-Za-z0-9]{14}$/.test(String(jobId || ""))) return json({ error: "jobId needed" }, 400);
+  const job = await at(env, `${T_JOBS}/${jobId}?returnFieldsByFieldId=true`);
+  const bv = job.fields[JB.basisInUse]; const basis = String((bv && bv.name) || bv || "");
+  if (!/completion/i.test(basis)) return json({ ok: true, skipped: `Payment basis is '${basis || "up front"}' – invoiced on acceptance` });
+  const qIds = job.fields[JB.quotes] || [];
+  const quotes = [];
+  for (const id of qIds) quotes.push(await at(env, `${T_QUOTES}/${id}?returnFieldsByFieldId=true`));
+  const acc = quotes.filter((q) => q.fields[Q.status] === "Accepted" || (q.fields[Q.acceptances] || []).length);
+  if (!acc.length) return json({ ok: false, skipped: "No accepted quote on this job – raise the invoice by hand" });
+  const q = acc.sort((a, b) => String(b.fields[Q.quoteDate] || "").localeCompare(String(a.fields[Q.quoteDate] || "")))[0];
+  for (const invId of q.fields[Q.invoices] || []) {
+    const inv = await at(env, `${T_INV}/${invId}?returnFieldsByFieldId=true`);
+    const st = inv.fields[I.sage]; const sn = String((st && st.name) || st || "");
+    if (!/cancel/i.test(sn)) return json({ ok: true, skipped: `Already invoiced (${inv.fields[I.no]})` });
+  }
+  const r = await createInvoice(env, q, null, {
+    paymentTerms: ON_COMPLETION_TERMS, stage: "Full value – on completion",
+    notes: "Raised automatically when Works complete was ticked (on-completion job). Payment due within 30 days.",
+    createdBy: "Automatic (works complete)",
+  });
+  return json({ ok: true, quote: q.fields[Q.ref], invoice: r });
+}
 
 async function createInvoice(env, q, acc, opts = {}) {
   const f = q.fields;
@@ -493,7 +533,9 @@ async function accept(request, env, q, token) {
   if (!q.fields[Q.hash]) upd[Q.hash] = origHash;
   await patchQuote(env, q.id, upd);
   try {
-    await createInvoice(env, q, { id: created.id, d }, { createdBy: "Automatic (on acceptance)" });
+    // On-completion jobs (civils / drainage) are invoiced when Works complete is ticked, not on acceptance
+    const basis = await jobBasis(env, first(q.fields[Q.jobs]));
+    if (!/completion/i.test(basis)) await createInvoice(env, q, { id: created.id, d }, { createdBy: "Automatic (on acceptance)" });
   } catch (e) { console.error("Invoice creation failed", e); }
   return json({ ok: true, signedUrl: `/q/${token}/signed`, when: meta.when });
 }
