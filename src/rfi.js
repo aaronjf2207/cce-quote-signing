@@ -218,7 +218,8 @@ async function buildLetterPdf(D, jf, link, all, update) {
   y -= 10;
   const para = (t, size = 10.5, font = P.font, color = DARK, gap = 8) => { for (const l of wrap(D.clean(t), font, size, TW)) { pg.drawText(l, { x: Lm, y, size, font, color }); y -= size + 4; } y -= gap; };
   if (!update) {
-    para("Thank you for your deposit – your job is now live. To start the design of your new electrical network we need some information and drawings from you. This is known as our RFI (request for information).");
+    const live = ((jf[J.status] && jf[J.status].name) || jf[J.status]) === "Live";
+    para(`${live ? "Thank you for your deposit – your job is now live. " : ""}To start the design of your new electrical network we need some information and drawings from you. This is known as our RFI (request for information).`);
     para("Please use our online form via the button or QR code below. It shows anything you've already sent us and saves as you go. You can send part of it now and come back with the rest when you have it. Each time you send something we'll email you this checklist again with those items ticked off.");
   } else if (openN) {
     para("Thank you – we've received the information you sent. Here's your updated checklist: ticked items we now have, and anything with an empty box is still needed.");
