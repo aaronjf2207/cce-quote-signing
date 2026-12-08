@@ -421,5 +421,7 @@ export async function handleRfiManual(request, env, url, D) {
     clientItems: items.length, openItems: items.filter((r) => r.open).length, newlyRequested: requested,
     formLink: link, pdfLink: `${link}/letter`, pdfFileName: fname,
     note: "Nothing was emailed. RFI Form Status is 'Sent manually', so the automatic RFI emails will not fire for this job.",
+    clientEmail: jf[J.email] || "",
+    ...(jf[J.email] ? {} : { warning: "This job has NO client email. When the client fills in the online form they will NOT get their updated checklist email. Add the client's email to the job (Client Email field) before or straight after sending the pack." }),
   });
 }
