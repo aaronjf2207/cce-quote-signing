@@ -140,7 +140,7 @@ export default {
     const url = new URL(request.url);
     try {
       if (url.pathname === "/health") return health(env);
-      if (url.pathname === "/version") return json({ ok: true, deployedFrom: "github", build: "2026-12-09-1" });
+      if (url.pathname === "/version") return json({ ok: true, deployedFrom: "github", build: "2026-12-09-2" });
       if (url.pathname === "/hooks/job-folders") return await handleJobFolders(request, env, { at, json });
       if (url.pathname === "/hooks/works-complete") return await handleWorksComplete(request, env);
       if (url.pathname === "/admin/file-sync") return await handleFileSync(request, env, { at, json });

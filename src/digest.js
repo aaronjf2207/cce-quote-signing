@@ -1,7 +1,7 @@
 // Daily digest: a 6am email to each person with
 //   - their email, read and sorted into priorities by AI (Aaron, Phil and Ciaran also get enquiries@, utilities@, accounts@)
 //   - what's new in Airtable (enquiries, quotes, acceptances, invoices, payments, RFI answers) and SharePoint (files filed)
-//   - (later) their calendar for the day / week
+//   - their calendar for today and the rest of the week (Calendar Events + dates already on their jobs)
 // It only READS mail. The one thing it sends is the digest itself, from the person's own address to themselves.
 //
 // Secrets: GOOGLE_SA_KEY (service account JSON with domain-wide delegation: gmail.readonly, gmail.send, calendar.readonly),
@@ -130,7 +130,7 @@ const money = (n) => (typeof n === "number" ? `£${n.toLocaleString("en-GB", { m
 
 async function whatsNew(at, env, person) {
   const DAY = "DATEADD(NOW(),-1,'days')";
-  const jobs = await listAll(at, env, "tblpcbvem25wx3v8g", ["fldbSPIRpxSsyDiMh", "fldtozBG6lJjNFfaY", "fldb47KffZTnOQWhZ", "fldGS9bMpvlvZ5YZo"], "", 500);
+  const jobs = await listAll(at, env, "tblpcbvem25wx3v8g", ["fldbSPIRpxSsyDiMh", "fldtozBG6lJjNFfaY", "fldb47KffZTnOQWhZ", "fldGS9bMpvlvZ5YZo", "fld3GtAigN6qWEjvx", "fldWZeyB3wuwP3Ri8", "fldOEFgrJMt5EygB3", "fldyGC5X1BjTNAub0", "fldaNQuQZIKiPfSWv", "fldsQwGIfMLwNCfRq", "fldNVhSyqq5rMDvFo"], "", 500);
   const jobRef = new Map(jobs.map((j) => [j.id, `${j.fields.fldbSPIRpxSsyDiMh || ""} ${j.fields.fldtozBG6lJjNFfaY || ""}`.trim()]));
   const out = { enquiries: [], quotesSent: [], accepted: [], invoices: [], payments: [], rfis: [], files: [] };
   for (const j of await listAll(at, env, "tblpcbvem25wx3v8g", ["fldbSPIRpxSsyDiMh", "fldtozBG6lJjNFfaY", "fldb47KffZTnOQWhZ", "fldLHjEq7DYE0M69f", "fldFwFkiijGtvTguo"], `IS_AFTER(CREATED_TIME(),${DAY})`))
@@ -157,7 +157,86 @@ async function whatsNew(at, env, person) {
   for (const [k, v] of fileByJob) out.files.push(`${k}: ${v.length} file${v.length === 1 ? "" : "s"} (${v.slice(0, 3).join("; ")}${v.length > 3 ? "…" : ""})`);
   const activeJobs = jobs.filter((j) => !["Completed", "Lost / declined"].includes(txt(j.fields.fldGS9bMpvlvZ5YZo)))
     .map((j) => `${j.fields.fldbSPIRpxSsyDiMh || ""} | ${j.fields.fldtozBG6lJjNFfaY || ""} | ${j.fields.fldb47KffZTnOQWhZ || ""} | ${txt(j.fields.fldGS9bMpvlvZ5YZo)}`);
-  return { out, activeJobs };
+  return { out, activeJobs, jobs };
+}
+
+// ------------------------------------------------------------------ Calendar: the person's day and week
+// Reads the Calendar Events table plus dates already on jobs / quotes / invoices / RFIs (same rules as the Calendar page).
+const LON = "Europe/London";
+const lonYMD = (d) => new Intl.DateTimeFormat("en-CA", { timeZone: LON, year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
+const lonHM = (d) => new Intl.DateTimeFormat("en-GB", { timeZone: LON, hour: "2-digit", minute: "2-digit", hour12: false }).format(d);
+const ymdAdd = (ymd, n) => { const [y, m, d] = ymd.split("-").map(Number); const t = new Date(Date.UTC(y, m - 1, d + n)); return t.toISOString().slice(0, 10); };
+const dayLabel = (ymd) => { const [y, m, d] = ymd.split("-").map(Number); return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }); };
+const isWkend = (ymd) => { const [y, m, d] = ymd.split("-").map(Number); const w = new Date(Date.UTC(y, m - 1, d)).getUTCDay(); return w === 0 || w === 6; };
+
+async function calendarFor(at, env, person, jobs) {
+  const today = lonYMD(new Date());
+  const last = ymdAdd(today, 6);
+  const inWin = (d) => d && d >= today && d <= last;
+  const jobById = new Map(jobs.map((j) => [j.id, j]));
+  const jobLbl = (id) => { const j = jobById.get(id); return j ? `${j.fields.fldbSPIRpxSsyDiMh || ""} ${j.fields.fldtozBG6lJjNFfaY || ""}`.trim() : ""; };
+  const leadOf = (id) => txt(jobById.get(id)?.fields.fld3GtAigN6qWEjvx);
+  const items = []; // {from, to, time, title, job, kind}
+  // hand-added events where this person is in People
+  const ev = await listAll(at, env, "tbl5OpPsTOz3C2zbl",
+    ["fld0XjvFDIECiOXBa", "fld7jKsXHbYfmvZiV", "fldo4MjUUEv4pjDaO", "fldPlugH8REGVlo6S", "fldPy1Kz7YkY4oEgy", "fldq15iada63TSVrt", "fld4sIMYoG6Kk3x04", "fld9bhjBRJSP0GKtm", "fld1Oei7D18aDkUmE", "fldAvTGj9fMQED4qH", "fldtIGWLmJRpGJVRI", "fld4hFVGMr6UwMcwR"],
+    `AND({Status}!='Cancelled', FIND('${person.name}', ARRAYJOIN({People})), IS_BEFORE({Start}, DATEADD(TODAY(),8,'days')), OR(IS_AFTER({Start}, DATEADD(TODAY(),-1,'days')), IS_AFTER({End}, DATEADD(TODAY(),-1,'days'))))`, 300);
+  for (const e of ev) {
+    const f = e.fields; if (!f.fldPlugH8REGVlo6S) continue;
+    const s = new Date(f.fldPlugH8REGVlo6S), en = f.fldPy1Kz7YkY4oEgy ? new Date(f.fldPy1Kz7YkY4oEgy) : s;
+    const allDay = !!f.fldq15iada63TSVrt;
+    const from = allDay ? f.fldPlugH8REGVlo6S.slice(0, 10) : lonYMD(s), to = allDay ? (f.fldPy1Kz7YkY4oEgy || f.fldPlugH8REGVlo6S).slice(0, 10) : lonYMD(en);
+    if (to < today || from > last) continue;
+    const time = allDay ? "" : `${lonHM(s)}–${lonHM(en)}`;
+    const crews = (f.fld9bhjBRJSP0GKtm || []).length ? txt(f.fld9bhjBRJSP0GKtm) : "";
+    const extra = [crews, f.fld1Oei7D18aDkUmE ? `${f.fld1Oei7D18aDkUmE}h/day` : "", f.fldtIGWLmJRpGJVRI || ""].filter(Boolean).join(" · ");
+    items.push({ from, to, time, weekdays: !!f.fldAvTGj9fMQED4qH, title: f.fld0XjvFDIECiOXBa || "(untitled)", job: jobLbl(first(f.fld7jKsXHbYfmvZiV)), kind: txt(f.fldo4MjUUEv4pjDaO) || "Other", extra });
+  }
+  // dates already on jobs this person leads
+  const JOB_DATES = [["fldWZeyB3wuwP3Ri8", "Site start", "Job date"], ["fldOEFgrJMt5EygB3", "Road space / S50 starts", "Job date"], ["fldyGC5X1BjTNAub0", "Highways site meeting", "Meeting"],
+    ["fldaNQuQZIKiPfSWv", "Target energisation", "Job date"], ["fldsQwGIfMLwNCfRq", "Energisation", "Job date"], ["fldNVhSyqq5rMDvFo", "Existing offer expires", "Deadline"]];
+  for (const j of jobs) {
+    if (txt(j.fields.fld3GtAigN6qWEjvx) !== person.name) continue;
+    const st = txt(j.fields.fldGS9bMpvlvZ5YZo); if (st === "Lost / declined") continue;
+    for (const [fid, title, kind] of JOB_DATES) {
+      if (fid === "fldNVhSyqq5rMDvFo" && st === "Completed") continue;
+      const d = j.fields[fid]; if (inWin(d)) items.push({ from: d, to: d, time: "", title, job: jobLbl(j.id), kind, extra: "" });
+    }
+  }
+  // quotes expiring, unpaid invoices due, RFIs due - on jobs this person leads
+  const quoteJob = new Map();
+  for (const q of await listAll(at, env, "tbl59vuW9KIjA9K4W", ["fldUkEzwwkqVqnBG3", "fldLSFCSf2uOTFED7", "flddaiL9mFxcQyNsP", "fldw6KWPZHcQ3recG"], "OR({Status}='Sent',{Status}='Viewed',{Status}='Changes requested',{Invoices})", 1000)) {
+    const jid = first(q.fields.fldw6KWPZHcQ3recG); if (jid) quoteJob.set(q.id, jid);
+    if (!["Sent", "Viewed", "Changes requested"].includes(txt(q.fields.fldLSFCSf2uOTFED7))) continue;
+    if (inWin(q.fields.flddaiL9mFxcQyNsP) && jid && leadOf(jid) === person.name)
+      items.push({ from: q.fields.flddaiL9mFxcQyNsP, to: q.fields.flddaiL9mFxcQyNsP, time: "", title: `Quote ${q.fields.fldUkEzwwkqVqnBG3} expires`, job: jobLbl(jid), kind: "Deadline", extra: "" });
+  }
+  for (const i of await listAll(at, env, "tblIcv0l6qErmOfrh", ["fldqBGO8SdoM8odMr", "fldwPDwScWtWJyeDg", "fldrYJZWoFTV6qm8B", "fldBxuOdmxsDJKR1Q", "flddi9SU4lxSQn5p6"],
+    `AND({Due Date}, IS_AFTER({Due Date}, DATEADD(TODAY(),-1,'days')), IS_BEFORE({Due Date}, DATEADD(TODAY(),8,'days')))`, 300)) {
+    if (txt(i.fields.fldwPDwScWtWJyeDg) === "Cancelled" || !(Number(i.fields.flddi9SU4lxSQn5p6 || 0) > 0.005)) continue;
+    const jid = quoteJob.get(first(i.fields.fldBxuOdmxsDJKR1Q));
+    if (!(person.mgmt || (jid && leadOf(jid) === person.name))) continue;
+    if (inWin(i.fields.fldrYJZWoFTV6qm8B)) items.push({ from: i.fields.fldrYJZWoFTV6qm8B, to: i.fields.fldrYJZWoFTV6qm8B, time: "", title: `Invoice ${i.fields.fldqBGO8SdoM8odMr} due`, job: jid ? jobLbl(jid) : "", kind: "Deadline", extra: "" });
+  }
+  const rfi = new Map();
+  for (const r of await listAll(at, env, "tblH0hxssNy7jcOc5", ["fldUjVGqb6KHdH4Wm", "fldEWxp41MHxCYRuf", "fld1MG1nDIRjcFQqK", "fldD9Oz9zKad60lcr"],
+    `AND({Due}, IS_AFTER({Due}, DATEADD(TODAY(),-1,'days')), IS_BEFORE({Due}, DATEADD(TODAY(),8,'days')))`, 500)) {
+    if (["Received", "Not needed"].includes(txt(r.fields.fld1MG1nDIRjcFQqK))) continue;
+    const jid = first(r.fields.fldEWxp41MHxCYRuf); if (!jid || leadOf(jid) !== person.name || !inWin(r.fields.fldD9Oz9zKad60lcr)) continue;
+    const k = `${jid}|${r.fields.fldD9Oz9zKad60lcr}`; rfi.set(k, [...(rfi.get(k) || []), r.fields.fldUjVGqb6KHdH4Wm]);
+  }
+  for (const [k, names] of rfi) { const [jid, d] = k.split("|"); items.push({ from: d, to: d, time: "", title: names.length === 1 ? `RFI due: ${names[0]}` : `${names.length} RFIs due`, job: jobLbl(jid), kind: "Deadline", extra: "" }); }
+
+  const onDay = (it, d) => d >= it.from && d <= it.to && !(it.weekdays && it.from !== it.to && isWkend(d));
+  const sortIt = (a, b) => (a.time ? 1 : 0) - (b.time ? 1 : 0) || a.time.localeCompare(b.time) || a.title.localeCompare(b.title);
+  const todayItems = items.filter((it) => onDay(it, today)).sort(sortIt);
+  const week = [];
+  for (let n = 1; n <= 6; n++) {
+    const d = ymdAdd(today, n);
+    const its = items.filter((it) => onDay(it, d) && !(it.from < d && it.from >= ymdAdd(today, 1))).sort(sortIt); // multi-day bookings shown once, on their first day in the window
+    if (its.length) week.push({ day: d, items: its });
+  }
+  return { today: todayItems, week, total: items.length };
 }
 
 // ------------------------------------------------------------------ AI: sort the email into priorities
@@ -191,7 +270,17 @@ Reply with JSON only: {"summary":"one sentence overview","urgent":[{"title":"","
 
 // ------------------------------------------------------------------ HTML email
 const esc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-function render(person, pr, wn, errors) {
+const CAL_DOT = { "Meeting": "#2563eb", "Crew booking": "#059669", "Site visit": "#0d9488", "Delivery": "#d97706", "Deadline": "#dc2626", "Job date": "#7c3aed", "Other": "#9ca3af" };
+function calHtml(cal) {
+  if (!cal) return "";
+  const line = (it, showRange) => `<li style="margin:0 0 6px;list-style:none"><span style="display:inline-block;width:8px;height:8px;border-radius:4px;background:${CAL_DOT[it.kind] || "#9ca3af"};margin-right:8px"></span><span style="color:#555;display:inline-block;min-width:86px">${esc(it.time || "All day")}</span><b>${esc(it.title)}</b>${it.job ? ` <span style="background:#eef2f7;border-radius:4px;padding:1px 6px;font-size:12px">${esc(it.job)}</span>` : ""}${showRange && it.from !== it.to ? ` <span style="color:#666;font-size:12px">until ${esc(dayLabel(it.to))}</span>` : ""}${it.extra ? `<br><span style="color:#666;font-size:12px;margin-left:16px">${esc(it.extra)}</span>` : ""}</li>`;
+  const todayH = cal.today.length ? `<ul style="margin:0;padding:0">${cal.today.map((it) => line(it, true)).join("")}</ul>` : `<p style="margin:0;color:#666">Nothing booked for you today.</p>`;
+  const weekH = cal.week.length ? cal.week.map((g) => `<p style="margin:10px 0 4px;color:#444;font-weight:bold;font-size:13px">${esc(dayLabel(g.day))}</p><ul style="margin:0;padding:0">${g.items.map((it) => line(it, true)).join("")}</ul>`).join("") : `<p style="margin:6px 0 0;color:#666">Nothing else this week.</p>`;
+  return `<h2 style="margin:22px 0 8px;font-size:16px;color:#111;border-bottom:2px solid #111;padding-bottom:4px">Your calendar</h2>
+    <p style="margin:0 0 6px;font-size:12px;color:#888;text-transform:uppercase;letter-spacing:.04em">Today</p>${todayH}
+    <p style="margin:14px 0 0;font-size:12px;color:#888;text-transform:uppercase;letter-spacing:.04em">Rest of the week</p>${weekH}`;
+}
+function render(person, pr, wn, errors, cal) {
   const day = new Date().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "Europe/London" });
   const sec = (title, colour, items) => !items?.length ? "" : `
     <h2 style="margin:22px 0 8px;font-size:16px;color:${colour};border-bottom:2px solid ${colour};padding-bottom:4px">${title} <span style="color:#666;font-weight:normal">(${items.length})</span></h2>
@@ -204,6 +293,7 @@ function render(person, pr, wn, errors) {
     <p style="margin:0;color:#888;font-size:12px">CCE daily digest · ${esc(day)}</p>
     <h1 style="margin:4px 0 6px;font-size:22px">Morning ${esc(person.name)}</h1>
     <p style="margin:0 0 6px;color:#333">${esc(pr.summary || "")}</p>
+    ${calHtml(cal)}
     ${sec("Urgent", "#b42318", pr.urgent)}
     ${sec("Today", "#c4580a", pr.today)}
     ${sec("This week", "#1d4ed8", pr.this_week)}
@@ -212,7 +302,7 @@ function render(person, pr, wn, errors) {
     <h2 style="margin:26px 0 8px;font-size:16px;color:#067647;border-bottom:2px solid #067647;padding-bottom:4px">New in Airtable &amp; SharePoint (last 24 hours)</h2>
     ${news || `<p style="color:#666">Nothing new.</p>`}
     ${errors.length ? `<p style="margin-top:20px;color:#b42318;font-size:12px">Couldn't read: ${esc(errors.join(" · "))}</p>` : ""}
-    <p style="margin-top:28px;color:#999;font-size:11px">Sent automatically by the CCE job system. It reads your email to write this but never replies, sends or deletes anything else. Calendar overview coming soon.</p>
+    <p style="margin-top:28px;color:#999;font-size:11px">Sent automatically by the CCE job system. It reads your email to write this but never replies, sends or deletes anything else.</p>
   </div></body></html>`;
 }
 
@@ -228,8 +318,10 @@ export async function buildDigest(env, D, email) {
     catch (e) { errors.push(`${b} (${String(e.message || e).slice(0, 120)})`); }
   }
   const wn = await whatsNew(D.at, env, person);
+  let cal = null;
+  try { cal = await calendarFor(D.at, env, person, wn.jobs); } catch (e) { errors.push(`calendar (${String(e.message || e).slice(0, 120)})`); }
   const pr = await prioritise(env, person, mail, waiting, wn.activeJobs);
-  return { person, html: render(person, pr, wn, errors), pr, whatsNew: wn.out, emailsRead: mail.length, alreadyReplied: handled, waitingThreads: waiting.length, errors };
+  return { person, html: render(person, pr, wn, errors, cal), pr, calendar: cal, whatsNew: wn.out, emailsRead: mail.length, alreadyReplied: handled, waitingThreads: waiting.length, errors };
 }
 export async function sendDigest(env, from, to, html) {
   const token = await googleToken(env, from, SCOPE_SEND);
