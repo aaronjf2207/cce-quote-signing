@@ -319,7 +319,8 @@ export async function buildDigest(env, D, email) {
   }
   const wn = await whatsNew(D.at, env, person);
   let cal = null;
-  try { cal = await calendarFor(D.at, env, person, wn.jobs); } catch (e) { errors.push(`calendar (${String(e.message || e).slice(0, 120)})`); }
+  // Calendar section is switched off while the calendar is being finished. Set DIGEST_CALENDAR=1 in Cloudflare to turn it back on.
+  if (env.DIGEST_CALENDAR === "1") try { cal = await calendarFor(D.at, env, person, wn.jobs); } catch (e) { errors.push(`calendar (${String(e.message || e).slice(0, 120)})`); }
   const pr = await prioritise(env, person, mail, waiting, wn.activeJobs);
   return { person, html: render(person, pr, wn, errors, cal), pr, calendar: cal, whatsNew: wn.out, emailsRead: mail.length, alreadyReplied: handled, waitingThreads: waiting.length, errors };
 }
