@@ -80,7 +80,20 @@ export async function handleJobFolders(request, env, D) {
   const name = folderName(ref, f[F.site], client);
 
   const token = await graphToken(env);
-  const jobs = await makeFolder(token, JOBS, name);
+  // Reuse an existing folder for this job number (older jobs added by hand often already have one) instead of making a duplicate.
+  let jobs = null, reused = false;
+  {
+    const graph = graphFn(token);
+    const want = String(ref).trim().toLowerCase();
+    let url = `items/${JOBS.parent}/children?$select=id,name,folder,webUrl&$top=999`;
+    while (url && !jobs) {
+      const r = await graph(url);
+      const hit = (r.value || []).find((x) => x.folder && (x.name.trim().toLowerCase() === want || x.name.toLowerCase().startsWith(want + " ")));
+      if (hit) { jobs = { id: hit.id, name: hit.name, url: hit.webUrl }; reused = true; }
+      url = r["@odata.nextLink"] ? r["@odata.nextLink"].replace(/^https:\/\/graph\.microsoft\.com\/v1\.0\/drives\/[^/]+\//, "") : null;
+    }
+  }
+  if (!jobs) jobs = await makeFolder(token, JOBS, name);
   // Dec 2026: everything (incl. invoices & expenses) now lives in the one job folder – no Management Only copy.
   const mgmt = null;
   let linked = false;
@@ -88,7 +101,7 @@ export async function handleJobFolders(request, env, D) {
     await at(env, `${T_JOBS}/${recordId}`, { method: "PATCH", body: JSON.stringify({ fields: { [F.folder]: jobs.url } }) });
     linked = true;
   }
-  return json({ ok: true, name, jobFolder: jobs, managementFolder: mgmt, linkedOnJob: linked });
+  return json({ ok: true, name: jobs.name || name, reusedExisting: reused, jobFolder: jobs, managementFolder: mgmt, linkedOnJob: linked });
 }
 
 // ------------------------------------------------------------------ re-sort existing job folders (admin)
