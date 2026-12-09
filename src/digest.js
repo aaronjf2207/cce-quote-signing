@@ -13,14 +13,13 @@
 
 const DOMAIN = "completecivils.com";
 export const PEOPLE = [
-  { name: "Aaron", email: "aaron@completecivils.com", mgmt: true },
-  { name: "Phil", email: "phildsouza@completecivils.com", mgmt: true },
-  { name: "Ciaran", email: "ciaran@completecivils.com", mgmt: true },
+  { name: "Aaron", email: "aaron@completecivils.com", mgmt: true, shared: ["enquiries@completecivils.com", "utilities@completecivils.com", "accounts@completecivils.com"] },
+  { name: "Phil", email: "phildsouza@completecivils.com", mgmt: true, shared: ["enquiries@completecivils.com", "utilities@completecivils.com"] },
+  { name: "Ciaran", email: "ciaran@completecivils.com", mgmt: true, shared: ["enquiries@completecivils.com", "utilities@completecivils.com", "accounts@completecivils.com"] },
   { name: "Thomas", email: "thomas@completecivils.com" },
   { name: "Megan", email: "megan@completecivils.com" },
   { name: "Sarah", email: "sarah@completecivils.com" },
 ];
-const SHARED = ["enquiries@completecivils.com", "utilities@completecivils.com", "accounts@completecivils.com"];
 const SCOPE_READ = "https://www.googleapis.com/auth/gmail.readonly";
 const SCOPE_SEND = "https://www.googleapis.com/auth/gmail.send";
 
@@ -79,14 +78,22 @@ async function readMailbox(env, mailbox) {
   const q = encodeURIComponent("in:inbox -category:promotions -category:social -category:forums newer_than:7d {newer_than:1d is:unread}");
   const recent = await g(`messages?maxResults=40&q=${q}`);
   // {a b} means a OR b: anything from the last day, plus anything from the last week that is still unread
-  const ids = (recent.messages || []).map((m) => m.id).slice(0, 40);
   const meta = "format=metadata&metadataHeaders=From&metadataHeaders=To&metadataHeaders=Subject&metadataHeaders=Date";
-  const msgs = (await gmailBatch(token, ids.map((id) => `/gmail/v1/users/me/messages/${id}?${meta}`))).map((m) => ({
-    mailbox, from: hdr(m, "From"), to: hdr(m, "To"), subject: hdr(m, "Subject"), date: hdr(m, "Date"),
-    snippet: (m.snippet || "").replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, "&").slice(0, 300),
-    unread: (m.labelIds || []).includes("UNREAD"), important: (m.labelIds || []).includes("IMPORTANT"),
-    thread: m.threadId,
-  })).filter((m) => !/^Your day –/.test(m.subject));
+  // Look at each whole conversation: if someone at CCE has already replied (the last message is ours), it's handled and left out.
+  const tids = [...new Set((recent.messages || []).map((m) => m.threadId))].slice(0, 40);
+  const msgs = [];
+  let handled = 0;
+  for (const t of await gmailBatch(token, tids.map((id) => `/gmail/v1/users/me/threads/${id}?${meta}`))) {
+    const ms = t.messages || [];
+    const last = ms[ms.length - 1];
+    if (!last || /^Your day –/.test(hdr(ms[0], "Subject"))) continue;
+    if (ours(hdr(last, "From")) && ms.some((m) => !ours(hdr(m, "From")))) { handled++; continue; }
+    msgs.push({
+      mailbox, from: hdr(last, "From"), to: hdr(last, "To"), subject: hdr(ms[0], "Subject"), date: hdr(last, "Date"),
+      snippet: (last.snippet || "").replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, "&").slice(0, 300),
+      unread: (last.labelIds || []).includes("UNREAD"), important: (last.labelIds || []).includes("IMPORTANT"), messagesInThread: ms.length,
+    });
+  }
   // waiting on others: threads we wrote in 2–10 days ago where the last message is still ours
   const sent = await g(`messages?maxResults=25&q=${encodeURIComponent("in:sent newer_than:10d older_than:2d")}`);
   const threadIds = [...new Set((sent.messages || []).map((m) => m.threadId))].slice(0, 25);
@@ -99,7 +106,7 @@ async function readMailbox(env, mailbox) {
     if (!to || to.split(",").every((x) => ours(x))) continue; // internal only
     waiting.push({ mailbox, to, subject: hdr(ms[0], "Subject"), lastSent: hdr(last, "Date"), snippet: (last.snippet || "").slice(0, 200) });
   }
-  return { msgs, waiting };
+  return { msgs, waiting, handled };
 }
 
 // ------------------------------------------------------------------ What's new in Airtable / SharePoint (last 24h)
@@ -158,7 +165,7 @@ async function prioritise(env, person, mail, waiting, activeJobs) {
   if (!mail.length && !waiting.length) return { summary: "Nothing new in your inbox since yesterday.", urgent: [], today: [], this_week: [], waiting_on_others: [], fyi: [] };
   if (!env.ANTHROPIC_API_KEY) throw new Error("ANTHROPIC_API_KEY secret is missing in Cloudflare");
   const system = `You write the morning email digest for ${person.name} at Complete Civil Engineering (CCE), a UK utilities / civils / electrical connections contractor.
-You are given emails (metadata and a short snippet) from their mailbox${person.mgmt ? " and the shared enquiries@, utilities@ and accounts@ mailboxes" : ""}, threads where CCE is waiting for a reply, and the list of active jobs (ref | site | client | status).
+You are given emails (metadata and a short snippet) from their mailbox${person.shared?.length ? ` and the shared ${person.shared.map((x) => x.split("@")[0] + "@").join(", ")} mailboxes` : ""}, threads where CCE is waiting for a reply, and the list of active jobs (ref | site | client | status).
 Sort what needs doing into: urgent (needs action today / time-critical / money or safety / DNO deadlines / unhappy client), today, this_week, waiting_on_others (we are waiting for someone else), fyi (worth knowing, no action).
 Leave out newsletters, marketing, automated notifications that need no action, and CCE's own system emails (quote accepted / invoice created alerts) unless they need action.
 Match each item to a job ref from the list when the email clearly relates to one (site name, address, DNO ref, client), otherwise leave job empty.
@@ -209,15 +216,16 @@ function render(person, pr, wn, errors) {
 export async function buildDigest(env, D, email) {
   const person = PEOPLE.find((p) => p.email.toLowerCase() === String(email || "").toLowerCase());
   if (!person) throw new Error(`Not a digest recipient: ${email}`);
-  const boxes = [person.email, ...(person.mgmt ? SHARED : [])];
+  const boxes = [person.email, ...(person.shared || [])];
   const mail = [], waiting = [], errors = [];
+  let handled = 0;
   for (const b of boxes) {
-    try { const r = await readMailbox(env, b); mail.push(...r.msgs); waiting.push(...r.waiting); }
+    try { const r = await readMailbox(env, b); mail.push(...r.msgs); waiting.push(...r.waiting); handled += r.handled; }
     catch (e) { errors.push(`${b} (${String(e.message || e).slice(0, 120)})`); }
   }
   const wn = await whatsNew(D.at, env, person);
   const pr = await prioritise(env, person, mail, waiting, wn.activeJobs);
-  return { person, html: render(person, pr, wn, errors), pr, whatsNew: wn.out, emailsRead: mail.length, waitingThreads: waiting.length, errors };
+  return { person, html: render(person, pr, wn, errors), pr, whatsNew: wn.out, emailsRead: mail.length, alreadyReplied: handled, waitingThreads: waiting.length, errors };
 }
 export async function sendDigest(env, from, to, html) {
   const token = await googleToken(env, from, SCOPE_SEND);
@@ -239,7 +247,7 @@ export async function handleDigestAdmin(request, env, D) {
   try {
     const d = await buildDigest(env, D, b.email);
     if (b.send) await sendDigest(env, d.person.email, b.to || d.person.email, d.html);
-    return json({ ok: true, sent: !!b.send, to: b.send ? b.to || d.person.email : null, emailsRead: d.emailsRead, waitingThreads: d.waitingThreads, errors: d.errors, priorities: d.pr, whatsNew: d.whatsNew, html: b.html ? d.html : undefined });
+    return json({ ok: true, sent: !!b.send, to: b.send ? b.to || d.person.email : null, emailsRead: d.emailsRead, alreadyReplied: d.alreadyReplied, waitingThreads: d.waitingThreads, errors: d.errors, priorities: d.pr, whatsNew: d.whatsNew, html: b.html ? d.html : undefined });
   } catch (e) { return json({ ok: false, error: String(e.message || e) }, 500); }
 }
 export async function handleDigestHook(request, env, D) {
