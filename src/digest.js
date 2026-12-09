@@ -343,7 +343,7 @@ export async function handleDigestAdmin(request, env, D) {
   try {
     const d = await buildDigest(env, D, b.email);
     if (b.send) await sendDigest(env, d.person.email, b.to || d.person.email, d.html);
-    return json({ ok: true, sent: !!b.send, to: b.send ? b.to || d.person.email : null, emailsRead: d.emailsRead, alreadyReplied: d.alreadyReplied, waitingThreads: d.waitingThreads, errors: d.errors, priorities: d.pr, whatsNew: d.whatsNew, html: b.html ? d.html : undefined });
+    return json({ ok: true, sent: !!b.send, to: b.send ? b.to || d.person.email : null, emailsRead: d.emailsRead, alreadyReplied: d.alreadyReplied, waitingThreads: d.waitingThreads, errors: d.errors, priorities: d.pr, whatsNew: d.whatsNew, calendar: d.calendar, html: b.html ? d.html : undefined });
   } catch (e) { return json({ ok: false, error: String(e.message || e) }, 500); }
 }
 export async function handleDigestHook(request, env, D) {
