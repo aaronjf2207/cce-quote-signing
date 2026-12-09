@@ -9,4 +9,9 @@ keep_vars = true
 
 # SharePoint filing (src/filing.js) runs every 10 minutes. Set FILE_SYNC_OFF=1 in Cloudflare to pause it.
 [triggers]
-crons = ["*/10 * * * *"]
+crons = ["*/10 * * * *", "0 5,6 * * *"]  # filing every 10 min; daily digest (only sends at 6am London time)
+
+# lets the 6am digest run each person as its own request
+[[services]]
+binding = "SELF"
+service = "quote-signing"
