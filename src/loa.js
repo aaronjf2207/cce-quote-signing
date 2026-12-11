@@ -1,7 +1,7 @@
 // Daci LOA: CCE's letter of authority to Daci, signed by Ciaran Feeney, made for each electrical job.
 // Called by the Airtable automation "Electrical job → make the Daci LOA":
 //   POST /hooks/daci-loa   header x-hook-key: <FOLDER_HOOK_KEY>   body {"jobId":"rec…"}
-// Builds the PDF from the job's details and puts it in the job's "Signed LOA (Daci)" field
+// Builds the PDF from the job's details (PROJECT REFERENCE = the job's Daci PO Number, e.g. 1051/01) and puts it in the job's "Signed LOA (Daci)" field
 // (the SharePoint filing then copies it into the job's Daci Folder). If "Remake Daci LOA" is
 // ticked, the old LOA is replaced and the box unticked. Only full Electrical jobs get one –
 // not civils-only or "Electrical (subcontract)" jobs (the client handles the DNO there).
@@ -16,10 +16,10 @@ const F = {
   jobNo: "fldzewvYqP9k9MzvL", legacy: "fldcM4M608dxVZZUO", status: "fldGS9bMpvlvZ5YZo",
   site: "fldtozBG6lJjNFfaY", address: "fldlN0SKtPTpabHWG", postcode: "fldwm9nHyMOKOQVMw",
   clientName: "fldb47KffZTnOQWhZ", client: "fld9G8mJDnOSGICK9", dno: "fldZqBs353l5ij522",
-  services: "fldLHjEq7DYE0M69f", loa: "fldCswIXvZS5Bvyvk", remake: "fldUv97PpdT5IjAKn",
+  services: "fldLHjEq7DYE0M69f", po: "fldSNjPsqvLjU73zA", loa: "fldCswIXvZS5Bvyvk", remake: "fldUv97PpdT5IjAKn",
 };
 
-const COMPANY = "Complete Civil Engineering Ltd";
+const COMPANY = "Complete Civil Engineer Ltd"; // as registered at Companies House
 const COMPANY_NO = "06845428";
 const ADDRESS = ["71 Wenta Business Centre", "Cole Way", "Watford", "WD24 7ND"];
 const SIGNER = { name: "Ciaran Feeney", title: "Director" };
@@ -54,9 +54,9 @@ export async function handleDaciLoa(request, env, { at, upload, json }) {
     customer = String((c && c.fields[CLIENT_COMPANY]) || "").trim();
   }
   if (!customer) customer = String(f[F.clientName] || "").trim();
-  const ref = String(f[F.legacy] || f[F.jobNo] || "").trim();
+  const ref = String(f[F.po] || "").trim(); // the Daci PO for this job, e.g. 1051/01
   const site = siteLine(f);
-  const missing = [!customer && "client", !ref && "job number", !site && "site address"].filter(Boolean);
+  const missing = [!customer && "client", !ref && "Daci PO number", !site && "site address"].filter(Boolean);
   if (missing.length) { await untick(); return json({ ok: false, error: `Can't make the Daci LOA yet – missing ${missing.join(", ")}` }, 422); }
 
   const pdf = await buildDaciLoa({ customer, ref, site, dno: DNO_SHORT[name(f[F.dno])] || "" });
