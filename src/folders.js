@@ -85,12 +85,18 @@ export async function handleJobFolders(request, env, D) {
   {
     const graph = graphFn(token);
     const want = String(ref).trim().toLowerCase();
-    let url = `items/${JOBS.parent}/children?$select=id,name,folder,webUrl&$top=999`;
-    while (url && !jobs) {
-      const r = await graph(url);
-      const hit = (r.value || []).find((x) => x.folder && (x.name.trim().toLowerCase() === want || x.name.toLowerCase().startsWith(want + " ")));
-      if (hit) { jobs = { id: hit.id, name: hit.name, url: hit.webUrl }; reused = true; }
-      url = r["@odata.nextLink"] ? r["@odata.nextLink"].replace(/^https:\/\/graph\.microsoft\.com\/v1\.0\/drives\/[^/]+\//, "") : null;
+    // look in JOBS - AARONS BUILD and in the stage folders (QUOTES / LIVE JOBS / COMPLETED / Archive)
+    const places = [JOBS.parent];
+    const STAGE_NAMES = new Set(["quotes", "live jobs", "completed", "archive"]);
+    for (let i = 0; i < places.length && !jobs; i++) {
+      let url = `items/${places[i]}/children?$select=id,name,folder,webUrl&$top=999`;
+      while (url && !jobs) {
+        const r = await graph(url);
+        for (const x of r.value || []) if (i === 0 && x.folder && STAGE_NAMES.has(x.name.trim().toLowerCase())) places.push(x.id);
+        const hit = (r.value || []).find((x) => x.folder && (x.name.trim().toLowerCase() === want || x.name.toLowerCase().startsWith(want + " ")));
+        if (hit) { jobs = { id: hit.id, name: hit.name, url: hit.webUrl }; reused = true; }
+        url = r["@odata.nextLink"] ? r["@odata.nextLink"].replace(/^https:\/\/graph\.microsoft\.com\/v1\.0\/drives\/[^/]+\//, "") : null;
+      }
     }
   }
   if (!jobs) jobs = await makeFolder(token, JOBS, name);

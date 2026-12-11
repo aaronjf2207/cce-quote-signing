@@ -17,6 +17,8 @@ import { handleFileSync, runFileSync } from "./filing.js";
 import { handleDigestAdmin, handleDigestHook, runDailyDigests } from "./digest.js";
 import { handleTrainingSync, runTrainingSync } from "./training.js";
 import { handleGleniganDocs } from "./glenigan.js";
+import { handleStageMoves, handleFolderCleanup } from "./stages.js";
+const STAGE_FOLDERS_LIVE = false; // flip to true once the first dry run has been checked
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 import { handleInfo, T_JOBS } from "./info.js";
 import { handleJobFolders, handleRestructure } from "./folders.js";
@@ -140,6 +142,8 @@ export default {
       ctx.waitUntil(runDailyDigests(env, { at, json }).catch((e) => console.error("digest run failed", e)));
       return;
     }
+    // job folders follow the job: QUOTES / LIVE JOBS / COMPLETED / Archive (own request, own Cloudflare limits)
+    if (STAGE_FOLDERS_LIVE && env.STAGE_FOLDERS_OFF !== "1" && env.SELF && env.FOLDER_HOOK_KEY) ctx.waitUntil(env.SELF.fetch(new Request("https://internal/hooks/job-stages", { method: "POST", headers: { "x-hook-key": env.FOLDER_HOOK_KEY, "content-type": "application/json" }, body: "{}" })).then(async (r) => console.log("job-stages", r.status, (await r.text()).slice(0, 500))).catch((e) => console.error("job-stages failed", e)));
     if (env.FILE_SYNC_OFF === "1") return;
     ctx.waitUntil(runFileSync(env, { at, json }, { max: 4 }).then((r) => console.log("file-sync", JSON.stringify({ filed: r.filed.length, dup: r.duplicates.length, exc: r.exceptions.length, remaining: r.remaining }))).catch((e) => console.error("file-sync failed", e)));
   },
@@ -149,6 +153,8 @@ export default {
       if (url.pathname === "/health") return health(env);
       if (url.pathname === "/version") return json({ ok: true, deployedFrom: "github", build: "2026-12-11-4" });
       if (url.pathname === "/hooks/job-folders") return await handleJobFolders(request, env, { at, json });
+      if (url.pathname === "/hooks/job-stages") return await handleStageMoves(request, env, { at, json });
+      if (url.pathname === "/admin/folder-cleanup") return await handleFolderCleanup(request, env, { at, json });
       if (url.pathname === "/hooks/works-complete") return await handleWorksComplete(request, env);
       if (url.pathname === "/hooks/daci-loa") return await handleDaciLoa(request, env, { at, upload, json });
       if (url.pathname === "/admin/file-sync") return await handleFileSync(request, env, { at, json });
