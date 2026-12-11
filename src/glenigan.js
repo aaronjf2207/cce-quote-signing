@@ -39,8 +39,9 @@ export async function handleGleniganDocs(request, env, D) {
 
   // 2) brochure click: tick Brochure Interest and save the Enquiry Request PDF as a file for the email
   let emailQueued = false;
-  const submitted = (f[F.enqStatus]?.name || f[F.enqStatus]) === "Submitted";
-  if (b.auto_send === true && f[F.token] && f[F.email] && !f[F.emailed] && !submitted) {
+  const enq = f[F.enqStatus]?.name || f[F.enqStatus] || "";
+  const notSentYet = !enq || enq === "Not sent"; // never email a client whose Enquiry Form has already gone out (by hand or otherwise)
+  if (b.auto_send === true && f[F.token] && f[F.email] && !f[F.emailed] && notSentYet) {
     fields[F.interest] = true;
     if (!(f[F.pdfFile] || []).length) fields[F.pdfFile] = [{ url: `${SELF}/enquiry/${f[F.token]}/letter`, filename: `Enquiry form - ${f[F.ref] || "CCE"}.pdf` }];
     emailQueued = true;
