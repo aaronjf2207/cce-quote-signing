@@ -15,6 +15,7 @@
 
 import { handleFileSync, runFileSync } from "./filing.js";
 import { handleDigestAdmin, handleDigestHook, runDailyDigests } from "./digest.js";
+import { handleTrainingSync, runTrainingSync } from "./training.js";
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 import { handleInfo, T_JOBS } from "./info.js";
 import { handleJobFolders, handleRestructure } from "./folders.js";
@@ -132,7 +133,11 @@ function quoteState(q) {
 export default {
   // every 10 minutes: file new attachments into the jobs' SharePoint folders (see filing.js)
   async scheduled(event, env, ctx) {
-    if (event.cron === "0 5,6 * * *") { ctx.waitUntil(runDailyDigests(env, { at, json }).catch((e) => console.error("digest run failed", e))); return; }
+    if (event.cron === "0 5,6 * * *") {
+      if (env.TRAINING_EXPORT_KEY && env.TRAINING_SYNC_OFF !== "1") ctx.waitUntil(runTrainingSync(env, { at, json }).then((r) => console.log("training-sync", JSON.stringify(r))).catch((e) => console.error("training-sync failed", e)));
+      ctx.waitUntil(runDailyDigests(env, { at, json }).catch((e) => console.error("digest run failed", e)));
+      return;
+    }
     if (env.FILE_SYNC_OFF === "1") return;
     ctx.waitUntil(runFileSync(env, { at, json }, { max: 4 }).then((r) => console.log("file-sync", JSON.stringify({ filed: r.filed.length, dup: r.duplicates.length, exc: r.exceptions.length, remaining: r.remaining }))).catch((e) => console.error("file-sync failed", e)));
   },
@@ -140,11 +145,12 @@ export default {
     const url = new URL(request.url);
     try {
       if (url.pathname === "/health") return health(env);
-      if (url.pathname === "/version") return json({ ok: true, deployedFrom: "github", build: "2026-12-09-2" });
+      if (url.pathname === "/version") return json({ ok: true, deployedFrom: "github", build: "2026-12-11-1" });
       if (url.pathname === "/hooks/job-folders") return await handleJobFolders(request, env, { at, json });
       if (url.pathname === "/hooks/works-complete") return await handleWorksComplete(request, env);
       if (url.pathname === "/admin/file-sync") return await handleFileSync(request, env, { at, json });
       if (url.pathname === "/admin/digest") return await handleDigestAdmin(request, env, { at, json });
+      if (url.pathname === "/admin/training-sync") return await handleTrainingSync(request, env, { at, json });
       if (url.pathname === "/hooks/digest") return await handleDigestHook(request, env, { at, json });
       if (url.pathname === "/admin/job-folders") return await handleRestructure(request, env, { at, json });
       if (url.pathname.startsWith("/enquiry/")) return await handleEnquiry(request, env, ctx, url, { at, upload, page, notice, json, esc, first, clean, ukNow, OFFICE_EMAIL, OFFICE_PHONE, LOGO: INV_LOGO });
