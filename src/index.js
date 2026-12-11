@@ -25,7 +25,7 @@ import { handleJobFolders, handleRestructure } from "./folders.js";
 import { handleEnquiry } from "./enquiry.js";
 import { handleRfi, handleRfiManual } from "./rfi.js";
 import { handleDaciLoa } from "./loa.js";
-import { handlePo, handlePoApprove, handleDaciPo, setPoLogo } from "./po.js";
+import { handlePo, handlePoApprove, handleDaciPo, setPoLogo, handleBulkCreate } from "./po.js";
 import { INV_LOGO, HEADER_LOGO } from "./assets.js";
 
 const BASE = "appHo9L8pJ43Eivy7";
@@ -152,13 +152,14 @@ export default {
     const url = new URL(request.url);
     try {
       if (url.pathname === "/health") return health(env);
-      if (url.pathname === "/version") return json({ ok: true, deployedFrom: "github", build: "2026-12-11-5" });
+      if (url.pathname === "/version") return json({ ok: true, deployedFrom: "github", build: "2026-12-11-6" });
       if (url.pathname === "/hooks/job-folders") return await handleJobFolders(request, env, { at, json });
       if (url.pathname === "/hooks/job-stages") return await handleStageMoves(request, env, { at, json });
       if (url.pathname === "/admin/folder-cleanup") return await handleFolderCleanup(request, env, { at, json });
       if (url.pathname === "/hooks/works-complete") return await handleWorksComplete(request, env);
       if (url.pathname === "/hooks/daci-loa") return await handleDaciLoa(request, env, { at, upload, json });
       if (url.pathname === "/hooks/po-approve") { setPoLogo(INV_LOGO); return await handlePoApprove(request, env, { at, upload, json }); }
+      if (url.pathname === "/hooks/bulk-create") return await handleBulkCreate(request, env, { at, json });
       if (url.pathname === "/hooks/daci-po") { setPoLogo(INV_LOGO); return await handleDaciPo(request, env, { at, upload, json }); }
       if (url.pathname === "/po" || url.pathname.startsWith("/po/")) return await handlePo(request, env, ctx, url, { at, upload, json, page });
       if (url.pathname === "/admin/file-sync") return await handleFileSync(request, env, { at, json });

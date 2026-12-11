@@ -425,3 +425,22 @@ catch(x){$('err').textContent=x.message;$('err').style.display='block';$('go').d
 </script>`;
 }
 const escH = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+// ---------------------------------------------------------------- bulk import (old Utilities base → new tables)
+// POST /hooks/bulk-create  header x-hook-key  body {"table":"po"|"costs"|"suppliers","records":[{fields}…]} (max 100)
+// Used for the one-off import and the cut-over catch-up. Returns the new record IDs in the same order.
+const BULK_TABLES = { po: T_PO, costs: "tblyE5c3A2G2Q5ocI", suppliers: T_SUP };
+export async function handleBulkCreate(request, env, H) {
+  const { at, json } = H;
+  if (request.method !== "POST") return json({ error: "Method not allowed" }, 405);
+  if (!env.FOLDER_HOOK_KEY || request.headers.get("x-hook-key") !== env.FOLDER_HOOK_KEY) return json({ error: "Not authorised" }, 403);
+  const { table, records } = await request.json().catch(() => ({}));
+  const tbl = BULK_TABLES[table];
+  if (!tbl || !Array.isArray(records) || !records.length || records.length > 100) return json({ error: "table (po/costs/suppliers) and 1–100 records needed" }, 400);
+  const ids = [];
+  for (let i = 0; i < records.length; i += 10) {
+    const d = await at(env, tbl, { method: "POST", body: JSON.stringify({ records: records.slice(i, i + 10).map((r) => ({ fields: r.fields })), typecast: true }) });
+    ids.push(...d.records.map((r) => r.id));
+  }
+  return json({ ok: true, ids });
+}
