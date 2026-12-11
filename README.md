@@ -8,6 +8,7 @@ Pushing to `main` deploys automatically through Cloudflare Workers Builds.
 - `src/index.js` – routes, quotes, signing, invoices
 - `src/enquiry.js`, `src/info.js`, `src/rfi.js` – client forms
 - `src/folders.js`, `src/restructure.js` – SharePoint job folders
+- `src/po.js` – PO request page (/po), PO approval → number + PDF, automatic Daci PO on quote acceptance
 - `src/loa.js`, `src/loa-assets.js` – automatic Daci LOA (signed by Ciaran) for electrical jobs
 - `src/assets.js` – embedded logos
 

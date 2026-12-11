@@ -25,6 +25,7 @@ import { handleJobFolders, handleRestructure } from "./folders.js";
 import { handleEnquiry } from "./enquiry.js";
 import { handleRfi, handleRfiManual } from "./rfi.js";
 import { handleDaciLoa } from "./loa.js";
+import { handlePo, handlePoApprove, handleDaciPo, setPoLogo } from "./po.js";
 import { INV_LOGO, HEADER_LOGO } from "./assets.js";
 
 const BASE = "appHo9L8pJ43Eivy7";
@@ -157,6 +158,9 @@ export default {
       if (url.pathname === "/admin/folder-cleanup") return await handleFolderCleanup(request, env, { at, json });
       if (url.pathname === "/hooks/works-complete") return await handleWorksComplete(request, env);
       if (url.pathname === "/hooks/daci-loa") return await handleDaciLoa(request, env, { at, upload, json });
+      if (url.pathname === "/hooks/po-approve") { setPoLogo(INV_LOGO); return await handlePoApprove(request, env, { at, upload, json }); }
+      if (url.pathname === "/hooks/daci-po") { setPoLogo(INV_LOGO); return await handleDaciPo(request, env, { at, upload, json }); }
+      if (url.pathname === "/po" || url.pathname.startsWith("/po/")) return await handlePo(request, env, ctx, url, { at, upload, json, page });
       if (url.pathname === "/admin/file-sync") return await handleFileSync(request, env, { at, json });
       if (url.pathname === "/admin/digest") return await handleDigestAdmin(request, env, { at, json });
       if (url.pathname === "/admin/training-sync") return await handleTrainingSync(request, env, { at, json });
@@ -215,6 +219,8 @@ export default {
       if (url.pathname.startsWith("/info/") && request.method === "POST") return json({ error: "Sorry – something went wrong. Please try again in a minute, or contact us." }, 500);
       if (url.pathname === "/hooks/job-folders") return json({ ok: false, error: String(e.message || e).slice(0, 500) }, 500);
       if (url.pathname === "/hooks/daci-loa") return json({ ok: false, error: String(e.message || e).slice(0, 500) }, 500);
+      if (url.pathname === "/hooks/po-approve" || url.pathname === "/hooks/daci-po") return json({ ok: false, error: String(e.message || e).slice(0, 500) }, 500);
+      if (url.pathname === "/po/submit") return json({ error: "Sorry – something went wrong sending the request. Please try again, or call the office." }, 500);
       if (url.pathname === "/admin/job-folders") return json({ ok: false, error: String(e.message || e).slice(0, 500) }, 500);
       if (url.pathname.endsWith("/accept")) return json({ error: "Sorry – something went wrong saving your acceptance. Please try again, or contact us." }, 500);
       return page("Error", notice("Something went wrong", `Please try again in a minute, or contact us on ${OFFICE_PHONE}.`), 500);
