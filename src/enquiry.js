@@ -230,6 +230,8 @@ async function buildFormPdf(D, ref, site, sections, when) {
   return P.doc.save();
 }
 
+export async function enquiryLetterPdf(D, jf, link) { return buildLetterPdf(D, jf, link); }
+
 async function buildLetterPdf(D, jf, link) {
   const P = await newDoc(D);
   const W = 595.28, H = 841.89, L = 50, R = W - 50, TW = R - L;

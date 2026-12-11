@@ -12,9 +12,11 @@ const F = {
   leadId: "fldRwvQBGHciNqJ9f", token: "fldCNYCSazbSBVWkF", ref: "fldbSPIRpxSsyDiMh", docs: "fldfXEGRHcpLdd9rg",
   interest: "fldsAd4YB28JlGa52", pdfFile: "fldtFOpEsVMXpzpsS", emailed: "fldPDuGcLVwwMnzaY", enqStatus: "fldbbelgA3vUrjem0", email: "fldxRPvUCMVPhDY43",
 };
+import { enquiryLetterPdf } from "./enquiry.js";
 const SELF = "https://quote-signing.completecivils.workers.dev";
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-export async function handleGleniganDocs(request, env, D) {
+export async function handleGleniganDocs(request, env, ctx, D) {
   const { at, json } = D;
   if (request.method !== "POST") return json({ error: "Method not allowed" }, 405);
   if (!env.FOLDER_HOOK_KEY || request.headers.get("x-hook-key") !== env.FOLDER_HOOK_KEY) return json({ error: "Not authorised" }, 403);
@@ -41,11 +43,25 @@ export async function handleGleniganDocs(request, env, D) {
   let emailQueued = false;
   const enq = f[F.enqStatus]?.name || f[F.enqStatus] || "";
   const notSentYet = !enq || enq === "Not sent"; // never email a client whose Enquiry Form has already gone out (by hand or otherwise)
-  if (b.auto_send === true && f[F.token] && f[F.email] && !f[F.emailed] && notSentYet) {
-    fields[F.interest] = true;
-    if (!(f[F.pdfFile] || []).length) fields[F.pdfFile] = [{ url: `${SELF}/enquiry/${f[F.token]}/letter`, filename: `Enquiry form - ${f[F.ref] || "CCE"}.pdf` }];
-    emailQueued = true;
-  }
   if (Object.keys(fields).length) await at(env, `${T_JOBS}/${job.id}`, { method: "PATCH", body: JSON.stringify({ fields, typecast: true }) });
+  if (b.auto_send === true && f[F.token] && f[F.email] && !f[F.emailed] && notSentYet) {
+    emailQueued = true;
+    // Done in the background after a pause, so Airtable has finished re-hosting the letter/brochure files first
+    // (Gmail refuses attachments that are still on an outside link). The Enquiry Form PDF is uploaded straight
+    // into Airtable, then Brochure Interest is ticked last – that is what fires the email automation.
+    ctx.waitUntil((async () => {
+      try {
+        await sleep(15000);
+        const full = await at(env, `${T_JOBS}/${job.id}?returnFieldsByFieldId=true`);
+        const jf = full.fields;
+        if (!(jf[F.pdfFile] || []).length) {
+          const bytes = await enquiryLetterPdf(D, jf, `${SELF}/enquiry/${jf[F.token]}`);
+          await D.upload(env, job.id, F.pdfFile, bytes, "application/pdf", `Enquiry form - ${jf[F.ref] || "CCE"}.pdf`);
+          await sleep(3000);
+        }
+        await at(env, `${T_JOBS}/${job.id}`, { method: "PATCH", body: JSON.stringify({ fields: { [F.interest]: true, [F.enqStatus]: "Sent" }, typecast: true }) });
+      } catch (e) { console.error("glenigan auto-send setup failed", e); }
+    })());
+  }
   return json({ ok: true, job: f[F.ref] || job.id, filesAdded: add.length, emailQueued });
 }
