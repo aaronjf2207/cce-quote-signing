@@ -16,6 +16,7 @@
 import { handleFileSync, runFileSync } from "./filing.js";
 import { handleDigestAdmin, handleDigestHook, runDailyDigests } from "./digest.js";
 import { handleTrainingSync, runTrainingSync } from "./training.js";
+import { handleGleniganDocs } from "./glenigan.js";
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 import { handleInfo, T_JOBS } from "./info.js";
 import { handleJobFolders, handleRestructure } from "./folders.js";
@@ -145,12 +146,13 @@ export default {
     const url = new URL(request.url);
     try {
       if (url.pathname === "/health") return health(env);
-      if (url.pathname === "/version") return json({ ok: true, deployedFrom: "github", build: "2026-12-11-1" });
+      if (url.pathname === "/version") return json({ ok: true, deployedFrom: "github", build: "2026-12-11-2" });
       if (url.pathname === "/hooks/job-folders") return await handleJobFolders(request, env, { at, json });
       if (url.pathname === "/hooks/works-complete") return await handleWorksComplete(request, env);
       if (url.pathname === "/admin/file-sync") return await handleFileSync(request, env, { at, json });
       if (url.pathname === "/admin/digest") return await handleDigestAdmin(request, env, { at, json });
       if (url.pathname === "/admin/training-sync") return await handleTrainingSync(request, env, { at, json });
+      if (url.pathname === "/hooks/glenigan-docs") return await handleGleniganDocs(request, env, { at, json });
       if (url.pathname === "/hooks/digest") return await handleDigestHook(request, env, { at, json });
       if (url.pathname === "/admin/job-folders") return await handleRestructure(request, env, { at, json });
       if (url.pathname.startsWith("/enquiry/")) return await handleEnquiry(request, env, ctx, url, { at, upload, page, notice, json, esc, first, clean, ukNow, OFFICE_EMAIL, OFFICE_PHONE, LOGO: INV_LOGO });

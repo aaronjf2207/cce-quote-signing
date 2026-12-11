@@ -43,6 +43,7 @@ const JOB_FILES = {
   fldpCzX65bRofDzqz: [null, "Document"],
   flddmy2PHKai46Cgs: ["Daci Folder", "Daci"],
   flddXUntucBg5FQqv: ["Client Docs", "Enquiry Form"],
+  fldfXEGRHcpLdd9rg: ["Correspondence", "Outreach"],
   fldR7L8dvJtQdaE8D: ["Client Docs", "Electrical Form"],
   fld7URSgQanbW3Q5G: ["UKPN-SSE-DNO Docs", "DNO Acceptance Form"],
   fldis8gK3wFMfM0lw: ["UKPN-SSE-DNO Docs", "DNO Proof of Payment"],
