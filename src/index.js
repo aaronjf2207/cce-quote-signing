@@ -18,7 +18,7 @@ import { handleDigestAdmin, handleDigestHook, runDailyDigests } from "./digest.j
 import { handleTrainingSync, runTrainingSync } from "./training.js";
 import { handleGleniganDocs } from "./glenigan.js";
 import { handleStageMoves, handleFolderCleanup } from "./stages.js";
-const STAGE_FOLDERS_LIVE = false; // flip to true once the first dry run has been checked
+const STAGE_FOLDERS_LIVE = true; // set false to stop job folders moving between QUOTES / LIVE JOBS / COMPLETED / Archive
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 import { handleInfo, T_JOBS } from "./info.js";
 import { handleJobFolders, handleRestructure } from "./folders.js";
@@ -151,7 +151,7 @@ export default {
     const url = new URL(request.url);
     try {
       if (url.pathname === "/health") return health(env);
-      if (url.pathname === "/version") return json({ ok: true, deployedFrom: "github", build: "2026-12-11-4" });
+      if (url.pathname === "/version") return json({ ok: true, deployedFrom: "github", build: "2026-12-11-5" });
       if (url.pathname === "/hooks/job-folders") return await handleJobFolders(request, env, { at, json });
       if (url.pathname === "/hooks/job-stages") return await handleStageMoves(request, env, { at, json });
       if (url.pathname === "/admin/folder-cleanup") return await handleFolderCleanup(request, env, { at, json });
