@@ -8,6 +8,7 @@ Pushing to `main` deploys automatically through Cloudflare Workers Builds.
 - `src/index.js` – routes, quotes, signing, invoices
 - `src/enquiry.js`, `src/info.js`, `src/rfi.js` – client forms
 - `src/folders.js`, `src/restructure.js` – SharePoint job folders
+- `src/loa.js`, `src/loa-assets.js` – automatic Daci LOA (signed by Ciaran) for electrical jobs
 - `src/assets.js` – embedded logos
 
 Secrets live only in Cloudflare (Settings → Variables and Secrets), never in this repo.

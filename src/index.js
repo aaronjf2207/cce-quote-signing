@@ -22,6 +22,7 @@ import { handleInfo, T_JOBS } from "./info.js";
 import { handleJobFolders, handleRestructure } from "./folders.js";
 import { handleEnquiry } from "./enquiry.js";
 import { handleRfi, handleRfiManual } from "./rfi.js";
+import { handleDaciLoa } from "./loa.js";
 import { INV_LOGO, HEADER_LOGO } from "./assets.js";
 
 const BASE = "appHo9L8pJ43Eivy7";
@@ -146,9 +147,10 @@ export default {
     const url = new URL(request.url);
     try {
       if (url.pathname === "/health") return health(env);
-      if (url.pathname === "/version") return json({ ok: true, deployedFrom: "github", build: "2026-12-11-3" });
+      if (url.pathname === "/version") return json({ ok: true, deployedFrom: "github", build: "2026-12-11-4" });
       if (url.pathname === "/hooks/job-folders") return await handleJobFolders(request, env, { at, json });
       if (url.pathname === "/hooks/works-complete") return await handleWorksComplete(request, env);
+      if (url.pathname === "/hooks/daci-loa") return await handleDaciLoa(request, env, { at, upload, json });
       if (url.pathname === "/admin/file-sync") return await handleFileSync(request, env, { at, json });
       if (url.pathname === "/admin/digest") return await handleDigestAdmin(request, env, { at, json });
       if (url.pathname === "/admin/training-sync") return await handleTrainingSync(request, env, { at, json });
@@ -206,6 +208,7 @@ export default {
       if (url.pathname.startsWith("/rfi/") && request.method === "POST") return json({ error: "Sorry – something went wrong. Please try again in a minute, or contact us." }, 500);
       if (url.pathname.startsWith("/info/") && request.method === "POST") return json({ error: "Sorry – something went wrong. Please try again in a minute, or contact us." }, 500);
       if (url.pathname === "/hooks/job-folders") return json({ ok: false, error: String(e.message || e).slice(0, 500) }, 500);
+      if (url.pathname === "/hooks/daci-loa") return json({ ok: false, error: String(e.message || e).slice(0, 500) }, 500);
       if (url.pathname === "/admin/job-folders") return json({ ok: false, error: String(e.message || e).slice(0, 500) }, 500);
       if (url.pathname.endsWith("/accept")) return json({ error: "Sorry – something went wrong saving your acceptance. Please try again, or contact us." }, 500);
       return page("Error", notice("Something went wrong", `Please try again in a minute, or contact us on ${OFFICE_PHONE}.`), 500);
