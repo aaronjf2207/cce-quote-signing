@@ -28,15 +28,16 @@ const J = { no: "fldzewvYqP9k9MzvL", legacy: "fldcM4M608dxVZZUO", ref: "fldbSPIR
 const D = { label: "fldrSLMERpdQ9wjgR", category: "fldbgD4FpoBPoUN8c", rate: "fldvIWpYxsiGGPaF4" };
 const SET_CODE_ROW = "recGgs7QEHHlfl1I7", SET_EMAILS = "fldgHqhlSYjGcS02h";
 
-const CATEGORIES = ["Materials", "Plant hire", "Subcontract labour", "Traffic management", "Design (Daci)", "Permits & licences", "Jointing", "Muck away / grab", "Fuel", "Tools & equipment", "Other"];
-const OH_TYPES = ["Office", "Yard", "Stores / stock", "Vehicles", "Plant & assets", "Tools & equipment", "General"];
+export const CATEGORIES = ["Materials", "Plant hire", "Subcontract labour", "Traffic management", "Design (Daci)", "Permits & licences", "Jointing", "Muck away / grab", "Fuel", "Tools & equipment", "Other"];
+export const OH_TYPES = ["Office", "Yard", "Stores / stock", "Vehicles", "Plant & assets", "Tools & equipment", "General"];
 const DELIVERY = ["Deliver to site", "Deliver to yard", "Collect", "Not applicable"];
-const CLOSED_JOB = new Set(["Completed", "Lost / declined"]);
+// POs are only raised for jobs being quoted or won – never enquiries, lost or finished jobs
+export const PO_JOB_STATUSES = new Set(["Quoting", "Quote sent", "Accepted - awaiting deposit", "Live"]);
 
 const name = (v) => (v && typeof v === "object" ? v.name : v) || "";
 const today = () => new Date().toLocaleDateString("en-CA", { timeZone: "Europe/London" });
 
-async function listAll(at, env, table, params = "") {
+export async function listAll(at, env, table, params = "") {
   const out = []; let offset = "";
   do {
     const d = await at(env, `${table}?returnFieldsByFieldId=true&pageSize=100${params}${offset ? `&offset=${offset}` : ""}`);
@@ -45,15 +46,15 @@ async function listAll(at, env, table, params = "") {
   return out;
 }
 
-async function teamCode(at, env) {
+export async function teamCode(at, env) {
   const r = await at(env, `${T_SET}/${SET_CODE_ROW}?returnFieldsByFieldId=true`);
   return String(r.fields[SET_EMAILS] || "").trim().toLowerCase();
 }
-async function codeHash(code) {
+export async function codeHash(code) {
   const h = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("cce-po:" + code));
   return [...new Uint8Array(h)].map((b) => b.toString(16).padStart(2, "0")).join("").slice(0, 32);
 }
-const cookieOf = (request) => (request.headers.get("cookie") || "").match(/(?:^|;\s*)cce_po=([a-f0-9]{32})/)?.[1] || "";
+export const cookieOf = (request) => (request.headers.get("cookie") || "").match(/(?:^|;\s*)cce_po=([a-f0-9]{32})/)?.[1] || "";
 
 // ---------------------------------------------------------------- request page
 export async function handlePo(request, env, ctx, url, H) {
@@ -65,7 +66,7 @@ export async function handlePo(request, env, ctx, url, H) {
     const form = await request.formData();
     const given = String(form.get("code") || "").trim().toLowerCase();
     if (!code || given !== code) return page("Request a PO", loginBody(true), 403, PO_CSS);
-    return new Response(null, { status: 303, headers: { location: "/po", "set-cookie": `cce_po=${await codeHash(code)}; Path=/po; Max-Age=31536000; HttpOnly; Secure; SameSite=Lax` } });
+    return new Response(null, { status: 303, headers: { location: "/po", "set-cookie": `cce_po=${await codeHash(code)}; Path=/; Max-Age=31536000; HttpOnly; Secure; SameSite=Lax` } });
   }
   if (!okCookie) {
     if (request.method === "POST") return json({ error: "Please enter the team code again (reload the page)." }, 403);
@@ -77,7 +78,7 @@ export async function handlePo(request, env, ctx, url, H) {
       listAll(at, env, T_JOBS, `&fields[]=${J.no}&fields[]=${J.legacy}&fields[]=${J.ref}&fields[]=${J.site}&fields[]=${J.status}&fields[]=${J.client}`),
       listAll(at, env, T_SUP, `&fields[]=${S.name}&fields[]=${S.active}`),
     ]);
-    const jobOpts = jobs.filter((j) => !CLOSED_JOB.has(name(j.fields[J.status])) && (j.fields[J.no] || j.fields[J.legacy]))
+    const jobOpts = jobs.filter((j) => PO_JOB_STATUSES.has(name(j.fields[J.status])) && (j.fields[J.no] || j.fields[J.legacy]))
       .map((j) => ({ id: j.id, label: `${j.fields[J.ref] || j.fields[J.legacy] || j.fields[J.no]} – ${j.fields[J.site] || j.fields[J.client] || "(no site name)"}` }))
       .sort((a, b) => b.label.localeCompare(a.label, "en", { numeric: true }));
     const supOpts = sups.filter((s) => s.fields[S.active] && s.fields[S.name]).map((s) => ({ id: s.id, label: s.fields[S.name] }))
@@ -345,7 +346,7 @@ let PO_LOGO = "";
 export const setPoLogo = (b64) => { PO_LOGO = b64; };
 
 // ---------------------------------------------------------------- page HTML
-const PO_CSS = `
+export const PO_CSS = `
 select,input[type=number],input[type=date],input[type=password]{width:100%;padding:11px;border:1px solid #B9C7C0;border-radius:6px;font-size:16px;font-family:inherit;background:#fff}
 .seg{display:flex;gap:8px;margin-top:4px}.seg label{flex:1;margin:0;border:2px solid #B9C7C0;border-radius:8px;padding:10px;text-align:center;cursor:pointer;font-weight:700}
 .seg input{display:none}.seg label:has(input:checked){border-color:var(--o);background:#FFF5E8;color:var(--o)}
@@ -424,7 +425,7 @@ $('f').classList.add('hide');$('done').classList.remove('hide');if(data.email)$(
 catch(x){$('err').textContent=x.message;$('err').style.display='block';$('go').disabled=false;$('go').textContent='Send PO request';}};
 </script>`;
 }
-const escH = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+export const escH = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
 // ---------------------------------------------------------------- bulk import (old Utilities base → new tables)
 // POST /hooks/bulk-create  header x-hook-key  body {"table":"po"|"costs"|"suppliers","records":[{fields}…]} (max 100)
