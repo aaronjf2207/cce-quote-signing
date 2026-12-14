@@ -182,7 +182,13 @@ async function issuePo(env, H, poId, { approvedBy } = {}) {
 
   let lines = [];
   try { lines = JSON.parse(f[P.lines] || "[]"); } catch {}
-  if (!lines.length) lines = [{ qty: 1, details: String(f[P.what] || "As agreed").replace(/\n/g, "; "), unit: f[P.value] ?? null }];
+  // if the office has changed the value (or the item text) since the request, print what the PO now says
+  const linesTotal = Math.round(lines.reduce((t, l) => t + (l.unit != null ? l.qty * l.unit : 0), 0) * 100) / 100;
+  const allPriced = lines.length && lines.every((l) => l.unit != null);
+  if (lines.length && f[P.value] != null && allPriced && Math.abs(linesTotal - f[P.value]) > 0.01) lines = [];
+  if (!lines.length) lines = String(f[P.what] || "As agreed").split(/\n/).map((t) => t.trim()).filter(Boolean).length > 1 && f[P.value] != null
+    ? [...String(f[P.what]).split(/\n/).map((t) => t.trim()).filter(Boolean).map((t) => ({ qty: 1, details: t.replace(/^\d+(\.\d+)?\s*x\s*/i, "").replace(/\s*@\s*£[\d,.]+$/, ""), unit: null })), { qty: 1, details: "Agreed order total", unit: f[P.value] }]
+    : [{ qty: 1, details: String(f[P.what] || "As agreed").replace(/\n/g, "; "), unit: f[P.value] ?? null }];
 
   const pdf = await buildPoPdf({
     number, orderDate, lines, value: f[P.value],
