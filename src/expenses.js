@@ -238,7 +238,7 @@ setV('tot',x.total_inc_vat!=null?Number(x.total_inc_vat).toFixed(2):'');setV('va
 if(x.category&&!$('cat').classList.contains('filled')){$('cat').value=x.category;$('cat').classList.add('filled');}
 if(x.is_invoice_to_pay&&!$('paid').value){$('paid').value='On account / invoice to pay';$('dueBox').classList.remove('hide');}
 setV('due',x.due_date);
-if(x.po_number){const p=D.pos.find(p=>p.no.replace(/\\s/g,'').toLowerCase()===String(x.po_number).replace(/\\s/g,'').toLowerCase());if(p){if(p.oh){document.querySelector('input[name=centre][value=Overheads]').click();}else if(p.job){$('job').value=p.job;}fillPOs();$('po').value=p.id;$('po').onchange();}else{$('po').value='other';$('poTextBox').classList.remove('hide');setV('poText',x.po_number);}}
+if(x.po_number){const pn=String(x.po_number).toLowerCase().replace(/\\s/g,'').replace(/^(po|p\\.o\\.|order)[#:.\\-]*/,'');const p=D.pos.find(p=>p.no.replace(/\\s/g,'').toLowerCase()===pn);if(p){if(p.oh){document.querySelector('input[name=centre][value=Overheads]').click();}else if(p.job){$('job').value=p.job;}fillPOs();$('po').value=p.id;$('po').onchange();}else{$('po').value='other';$('poTextBox').classList.remove('hide');setV('poText',x.po_number);}}
 aiRead=true;ai.className='ai done';ai.textContent='✓ Details read from the photo (green boxes) – please check them before sending.';}
 catch(e){ai.className='ai fail';ai.textContent=e.message+' You can still fill it in by hand.';}};
 $('f').onsubmit=async e=>{e.preventDefault();$('err').style.display='none';
