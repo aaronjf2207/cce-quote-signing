@@ -336,6 +336,18 @@ export async function sendDigest(env, from, to, html) {
   if (!r.ok) throw new Error(`Sending the digest failed (${r.status}): ${(await r.text()).slice(0, 200)}`);
 }
 
+// Generic internal email (HTML), sent from a completecivils.com mailbox (domain-wide delegation, gmail.send).
+export async function sendMail(env, from, to, subject, html, fromName = "CCE Job System") {
+  const token = await googleToken(env, from, SCOPE_SEND);
+  const subj = `=?UTF-8?B?${btoa(unescape(encodeURIComponent(subject)))}?=`;
+  const htmlB64 = btoa(unescape(encodeURIComponent(html))).replace(/(.{76})/g, "$1\r\n");
+  const mime = [`From: "${fromName}" <${from}>`, `To: ${to}`, `Subject: ${subj}`, "MIME-Version: 1.0", 'Content-Type: text/html; charset="UTF-8"', "Content-Transfer-Encoding: base64", "", htmlB64].join("\r\n");
+  const r = await fetch("https://gmail.googleapis.com/gmail/v1/users/me/messages/send", {
+    method: "POST", headers: { Authorization: `Bearer ${token}`, "content-type": "application/json" }, body: JSON.stringify({ raw: b64uStr(mime) }),
+  });
+  if (!r.ok) throw new Error(`Sending email failed (${r.status}): ${(await r.text()).slice(0, 200)}`);
+}
+
 export async function handleDigestAdmin(request, env, D) {
   const { json } = D;
   if (request.method !== "POST") return json({ error: "Method not allowed" }, 405);

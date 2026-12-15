@@ -23,6 +23,7 @@ import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 import { handleInfo, T_JOBS } from "./info.js";
 import { handleJobFolders, handleRestructure } from "./folders.js";
 import { handleEnquiry } from "./enquiry.js";
+import { runOverspendCheck, runSupplierWeekly, weeklyDue, handleSupplierWeeklyAdmin } from "./alerts.js";
 import { handleRfi, handleRfiManual } from "./rfi.js";
 import { handleDaciLoa } from "./loa.js";
 import { handleExpenses } from "./expenses.js";
@@ -144,6 +145,12 @@ export default {
       ctx.waitUntil(runDailyDigests(env, { at, json }).catch((e) => console.error("digest run failed", e)));
       return;
     }
+    // money alerts (internal): PO overspend every 10 min; supplier statement Monday 7am London
+    ctx.waitUntil(runOverspendCheck(env, { at, json }).then((r) => r.alerted && console.log("overspend", JSON.stringify(r))).catch((e) => console.error("overspend check failed", e)));
+    if (weeklyDue()) ctx.waitUntil(runSupplierWeekly(env, { at, json }).then((r) => console.log("supplier-weekly", JSON.stringify(r))).catch((e) => console.error("supplier weekly failed", e)));
+    // one-off preview of the weekly statement to Aaron only, 15 Dec 2026 15:30 London (expires by itself)
+    { const n = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", dateStyle: "short", timeStyle: "short" }).format(new Date());
+      if (n.startsWith("15/12/2026, 15:3")) ctx.waitUntil(runSupplierWeekly(env, { at, json }, ["aaron@completecivils.com"]).then((r) => console.log("supplier-weekly preview", JSON.stringify(r))).catch((e) => console.error("supplier weekly preview failed", e))); }
     // job folders follow the job: QUOTES / LIVE JOBS / COMPLETED / Archive (own request, own Cloudflare limits)
     if (STAGE_FOLDERS_LIVE && env.STAGE_FOLDERS_OFF !== "1" && env.SELF && env.FOLDER_HOOK_KEY) ctx.waitUntil(env.SELF.fetch(new Request("https://internal/hooks/job-stages", { method: "POST", headers: { "x-hook-key": env.FOLDER_HOOK_KEY, "content-type": "application/json" }, body: "{}" })).then(async (r) => console.log("job-stages", r.status, (await r.text()).slice(0, 500))).catch((e) => console.error("job-stages failed", e)));
     if (env.FILE_SYNC_OFF === "1") return;
@@ -165,6 +172,7 @@ export default {
       if (url.pathname === "/expenses" || url.pathname.startsWith("/expenses/")) return await handleExpenses(request, env, url, { at, upload, json, page });
       if (url.pathname === "/po" || url.pathname.startsWith("/po/")) return await handlePo(request, env, ctx, url, { at, upload, json, page });
       if (url.pathname === "/admin/file-sync") return await handleFileSync(request, env, { at, json });
+      if (url.pathname === "/admin/supplier-weekly") return await handleSupplierWeeklyAdmin(request, env, { at, json });
       if (url.pathname === "/admin/digest") return await handleDigestAdmin(request, env, { at, json });
       if (url.pathname === "/admin/training-sync") return await handleTrainingSync(request, env, { at, json });
       if (url.pathname === "/hooks/glenigan-docs") return await handleGleniganDocs(request, env, ctx, { at, upload, json, esc, first, clean, ukNow, OFFICE_EMAIL, OFFICE_PHONE, LOGO: INV_LOGO });
