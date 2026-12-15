@@ -78,7 +78,7 @@ const I = {
   pct: "fldjDaosVF8gWVO1f", date: "fldjOZEXHw9OHUXru", net: "fldWvUBihzKRrLyDJ", vat: "fldyjUE8eBjmcosAj",
   gross: "fldtjqCxEoaJLK6YP", to: "fldN8FJsqD8NJgMiN", contact: "fldjutFhDOSdA9JRo", address: "fldC0tmygazWF8IH0",
   email: "fldnM2IUlAUQ32RTH", phone: "fldIG21EgBdetZY11", po: "fldIk99OF5ubYd5CV", pdf: "fldgrhUPIO0NKYmfn",
-  sage: "fldRT3xeImsdqXYuO", billedTo: "fld61BJtDuURwfA9Y", clientRef: "fldjHMbImxuWgP201", vatT: "fld9yHJctMYybpMpA", createdBy: "fldGv1QBkAtMR7bKd", notes: "fld4nJRwIPprZY4GU", schedule: "fld6JXpb7XvKycymZ",
+  sage: "fldRT3xeImsdqXYuO", billedTo: "fld61BJtDuURwfA9Y", clientRef: "fldjHMbImxuWgP201", vatT: "fld9yHJctMYybpMpA", createdBy: "fldGv1QBkAtMR7bKd", notes: "fld4nJRwIPprZY4GU", schedule: "fld6JXpb7XvKycymZ", job: "fldSH3cRmbtv1EVu2",
 };
 // INV_LOGO lives in assets.js
 
@@ -420,7 +420,7 @@ async function createInvoice(env, q, acc, opts = {}) {
   const pdf = await buildInvoicePdf(inv);
   const schedText = sched.map((s) => `${isAV ? "" : s.pct + "% "}${s.stage} – £${num2(s.amt)}${rc ? " (VAT reverse charged)" : " inc. VAT"}`).join("\n");
   const rec = await at(env, T_INV, { method: "POST", body: JSON.stringify({ typecast: true, fields: {
-    [I.no]: invNo, [I.quote]: [q.id], ...(accId ? { [I.acceptance]: [accId] } : {}),
+    [I.no]: invNo, [I.quote]: [q.id], ...((ff[Q.jobs] || []).length ? { [I.job]: ff[Q.jobs] } : {}), ...(accId ? { [I.acceptance]: [accId] } : {}),
     [I.stage]: opts.stage || (isAV ? "Asset value payment" : "Full value – staged payments"), [I.pct]: 1,
     ...(billedId ? { [I.billedTo]: [billedId] } : {}), ...(opts.clientRef ? { [I.clientRef]: opts.clientRef } : {}), [I.date]: inv.date,
     [I.net]: net, [I.vat]: vat, [I.gross]: gross, [I.to]: inv.to, [I.contact]: inv.contact, [I.address]: inv.address,
