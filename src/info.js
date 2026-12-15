@@ -129,7 +129,7 @@ async function submit(request, env, job, D, token) {
   const v = { ...v0, postcode: (v0.postcode || "").toUpperCase() };
   // heating and termination are now dropdowns; keep the same answers further down (Heating notes / Point of termination)
   if (v.heatingType) v.heatingNotes = v.heatingType === "Other" ? (String(v.heatingNotes || "").trim() ? `Other: ${String(v.heatingNotes).trim()}` : "Other") : v.heatingType;
-  if (v.potType) v.potNotes = v.potType;
+  if (v.potType) v.potNotes = v.potType === "Other" ? (String(v.potNotes || "").trim() ? `Other: ${String(v.potNotes).trim()}` : "Other") : v.potType;
   const files = (b.files && typeof b.files === "object") ? b.files : {};
   if (!v.contact || !emailOk(v.email || "")) return D.json({ error: "Please give a contact name and a valid email address." }, 400);
   if (!v.siteAddress || !v.postcode) return D.json({ error: "Please give the full site address and postcode." }, 400);
@@ -400,7 +400,8 @@ ${yn("supply", "Supply required", ["Single phase", "Three phase", "Both"])}
 ${yn("landlord", "Is a landlord’s supply required?")}<div class="cond" data-show="landlord=Yes">${txt("landlordKva", "Landlord’s supply (kVA)", "", "number")}</div>
 <label for="heatingType">Heating type</label><select id="heatingType" name="heatingType"><option value="">– select –</option>${["Electrical Heating", "Gas Heating", "Air Source Heat Pump", "Ground Source Heat Pump", "Communal Plant", "Other"].map((o) => `<option>${o}</option>`).join("")}</select>
 <div class="cond" data-show="heatingType=Other"><label for="heatingNotes">Please describe the heating</label><textarea id="heatingNotes" name="heatingNotes" rows="2"></textarea></div>
-<label for="potType">Where should the supply terminate?</label><select id="potType" name="potType"><option value="">– select –</option>${["External Meter Box", "Internal Plant Room", "External GRP Kiosk", "Internal Meter Cupboard"].map((o) => `<option>${o}</option>`).join("")}</select></div>
+<label for="potType">Where should the supply terminate?</label><select id="potType" name="potType"><option value="">– select –</option>${["External Meter Box", "Internal Plant Room", "External GRP Kiosk", "Internal Meter Cupboard", "Other"].map((o) => `<option>${o}</option>`).join("")}</select>
+<div class="cond" data-show="potType=Other"><label for="potNotes">Please describe where it should terminate</label><textarea id="potNotes" name="potNotes" rows="2"></textarea></div></div>
 
 ${carried(`<div class="card"><div class="step"><b>5</b><h2>Programme</h2></div><div class="two">
 ${txt("energisation", "Target energisation date", "", "date")}${txt("siteStart", "Site start date", "if known", "date")}</div></div>
