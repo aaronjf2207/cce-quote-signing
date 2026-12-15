@@ -337,7 +337,7 @@ export async function buildPoPdf(po, logoB64) {
   const bx = 43, bw = 510, by = 680, terms = [
     `Please quote PO number ${po.number} on your invoice and delivery note. Invoices without a valid PO number may be delayed.`,
     "Send invoices to accounts@completecivils.com. Do not exceed the order value without written approval from the office.",
-    "Any queries about this order: utilities@completecivils.com or 07776 186237.",
+    "Any queries about this order: utilities@completecivils.com or 01923 604781.",
   ];
   const tl = terms.flatMap((t) => wrap(t, font, 7.5, 490));
   page.drawRectangle({ x: bx, y: H - by - (22 + tl.length * 11), width: bw, height: 22 + tl.length * 11, borderColor: orange, borderWidth: 0.8 });
