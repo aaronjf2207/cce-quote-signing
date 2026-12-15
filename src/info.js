@@ -127,6 +127,9 @@ async function submit(request, env, job, D, token) {
   const emailOk = (e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e);
   const v0 = Object.fromEntries(Object.keys(b).filter((k) => typeof b[k] === "string").map((k) => [k, s(b, k, k === "accomTable" ? 8000 : 1000)]));
   const v = { ...v0, postcode: (v0.postcode || "").toUpperCase() };
+  // heating and termination are now dropdowns; keep the same answers further down (Heating notes / Point of termination)
+  if (v.heatingType) v.heatingNotes = v.heatingType === "Other" ? (String(v.heatingNotes || "").trim() ? `Other: ${String(v.heatingNotes).trim()}` : "Other") : v.heatingType;
+  if (v.potType) v.potNotes = v.potType;
   const files = (b.files && typeof b.files === "object") ? b.files : {};
   if (!v.contact || !emailOk(v.email || "")) return D.json({ error: "Please give a contact name and a valid email address." }, 400);
   if (!v.siteAddress || !v.postcode) return D.json({ error: "Please give the full site address and postcode." }, 400);
@@ -151,7 +154,7 @@ async function submit(request, env, job, D, token) {
     ["Development", [["Development type", [].concat(b.devTypes || []).join(", ") + (v.devOther ? ` (${v.devOther})` : "")], ["Supply required", v.supply],
       ...units.map((u) => [u.label, `${u.count ?? "-"} unit(s) · heating: ${u.heating || "-"} · ${u.kva ?? "-"} kVA per unit`]),
       ["kVA per substation", v.kvaSub], ["Total number of units", v.totalUnits]]],
-    ["Landlord's supply & heating", [["Landlord's supply required", v.landlord], ["Landlord's supply (kVA)", v.landlordKva], ["Heating / demand notes", v.heatingNotes]]],
+    ["Landlord's supply & heating", [["Landlord's supply required", v.landlord], ["Landlord's supply (kVA)", v.landlordKva], ["Heating type", v.heatingNotes], ["Supply terminates at", v.potNotes]]],
     ["Programme", [["Target energisation date", ukD(isoDate(v.energisation))], ["Site start date", ukD(isoDate(v.siteStart))]]],
     ["Previous quotes to the DNO", [["Previous DNO quote obtained", v.prevQuote], ["Quote reference", v.prevRef], ["Quote date", ukD(isoDate(v.prevDate))], ["Issued by", v.prevBy]]],
     ["Disconnection", [["Disconnection required", v.disc], ["Existing supply type", v.discType], ["Location of supply", v.discLocation], ["MPAN(s)", v.discMpan], ["Energy supplier", v.discSupplier], ["Required disconnection date", ukD(isoDate(v.discDate))]]],
@@ -395,8 +398,9 @@ ${yn("supply", "Supply required", ["Single phase", "Three phase", "Both"])}
 
 <div class="card"><div class="step"><b>4</b><h2>Landlord’s supply & heating notes</h2></div>
 ${yn("landlord", "Is a landlord’s supply required?")}<div class="cond" data-show="landlord=Yes">${txt("landlordKva", "Landlord’s supply (kVA)", "", "number")}</div>
-<label for="heatingNotes">Heating / demand notes <span>(e.g. mixed heating, communal plant, PV, battery storage)</span></label><textarea id="heatingNotes" name="heatingNotes" rows="2"></textarea>
-<label for="potNotes">Where should the supply terminate? <span>(e.g. external meter box at the front, plant room in the basement, GRP kiosk)</span></label><textarea id="potNotes" name="potNotes" rows="2"></textarea></div>
+<label for="heatingType">Heating type</label><select id="heatingType" name="heatingType"><option value="">– select –</option>${["Electrical Heating", "Gas Heating", "Air Source Heat Pump", "Ground Source Heat Pump", "Communal Plant", "Other"].map((o) => `<option>${o}</option>`).join("")}</select>
+<div class="cond" data-show="heatingType=Other"><label for="heatingNotes">Please describe the heating</label><textarea id="heatingNotes" name="heatingNotes" rows="2"></textarea></div>
+<label for="potType">Where should the supply terminate?</label><select id="potType" name="potType"><option value="">– select –</option>${["External Meter Box", "Internal Plant Room", "External GRP Kiosk", "Internal Meter Cupboard"].map((o) => `<option>${o}</option>`).join("")}</select></div>
 
 ${carried(`<div class="card"><div class="step"><b>5</b><h2>Programme</h2></div><div class="two">
 ${txt("energisation", "Target energisation date", "", "date")}${txt("siteStart", "Site start date", "if known", "date")}</div></div>
