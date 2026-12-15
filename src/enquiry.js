@@ -247,7 +247,7 @@ async function buildLetterPdf(D, jf, link) {
   }
   y -= 10;
   const para = (t, size = 10.5, font = P.font, color = DARK, gap = 8) => { for (const l of wrap(D.clean(t), font, size, TW)) { pg.drawText(l, { x: L, y, size, font, color }); y -= size + 4; } y -= gap; };
-  para("Thank you for your enquiry. So we can understand what you need and price it accurately, please give us a brief outline of the work using our short online enquiry form.");
+  para("Thank you for your enquiry. So we can further understand your requirements, please fill in the enquiry form.");
   para("It takes a few minutes, works on a phone or computer, and saves as you go so you can come back to it. If you need electrical work, we'll then send you a second form for the details the network operator needs.");
   y -= 4;
   const bw = 250, bh = 40, by = y - bh;
