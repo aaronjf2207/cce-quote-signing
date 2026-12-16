@@ -11,7 +11,7 @@
 //   POST /admin/digest  x-admin-key  {"email":"aaron@…","send":true,"to":"aaron@…"}     -> builds and sends it to "to"
 //   POST /hooks/digest  x-hook-key   {"email":"…"}                                       -> builds and sends (used by the 6am schedule)
 
-import { itemsOn, processUpdates, prioritiseWithItems, renderItems } from "./actions.js";
+import { itemsOn, processUpdates, prioritiseWithItems, renderItems, recentUpdateResults } from "./actions.js";
 
 const DOMAIN = "completecivils.com";
 export const PEOPLE = [
@@ -332,9 +332,11 @@ export async function buildDigest(env, D, email) {
   if (env.DIGEST_CALENDAR === "1") try { cal = await calendarFor(D.at, env, person, wn.jobs); } catch (e) { errors.push(`calendar (${String(e.message || e).slice(0, 120)})`); }
   if (useItems) {
     const r = await prioritiseWithItems(env, D, person, mail, waiting, wn.activeJobs, handledThreads);
-    r.unplaced = unplaced;
+    // what the person's replies did since yesterday (whether applied by the 6am pre-step or just now)
+    try { const u = await recentUpdateResults(D.at, env, person); r.unplaced = u.unplaced; r.newRules = u.newRules; unplaced = u.unplaced; }
+    catch (e) { r.unplaced = unplaced; errors.push(`update results (${String(e.message || e).slice(0, 120)})`); }
     const pr = { summary: r.summary };
-    return { person, html: render(person, pr, wn, errors, cal, renderItems(person, r)), pr, items: r.items.map(({ token, ...i }) => i), closedToday: r.closedToday, unplaced, calendar: cal, whatsNew: wn.out, emailsRead: mail.length, alreadyReplied: handled, waitingThreads: waiting.length, errors };
+    return { person, html: render(person, pr, wn, errors, cal, renderItems(person, r)), pr, items: r.items.map(({ token, ...i }) => i), closedToday: r.closedToday, unplaced, newRules: r.newRules, hidden: r.hidden, calendar: cal, whatsNew: wn.out, emailsRead: mail.length, alreadyReplied: handled, waitingThreads: waiting.length, errors };
   }
   const pr = await prioritise(env, person, mail, waiting, wn.activeJobs);
   return { person, html: render(person, pr, wn, errors, cal), pr, calendar: cal, whatsNew: wn.out, emailsRead: mail.length, alreadyReplied: handled, waitingThreads: waiting.length, errors };
@@ -439,7 +441,7 @@ export async function handleDigestTestPage(request, env, D) {
     await sendDigest(env, d.person.email, d.person.email, d.html);
     const n = d.items ? d.items.length : null;
     return html(`<h2 style="color:#067647">Sent to ${esc(d.person.name)}</h2><p>Check the inbox for “Your day – …”.</p>
-<ul><li>Emails read: ${d.emailsRead}</li>${n != null ? `<li>Items on the list: ${n}</li><li>Closed automatically: ${d.closedToday?.length || 0}</li><li>Couldn't place from updates: ${d.unplaced?.length || 0}</li>` : `<li>(Old-style digest – this person isn't on the to-do version yet)</li>`}
+<ul><li>Emails read: ${d.emailsRead}</li>${n != null ? `<li>Items on the list: ${n}</li><li>Closed automatically: ${d.closedToday?.length || 0}</li><li>Couldn't place from updates: ${d.unplaced?.length || 0}</li><li>New rules: ${d.newRules?.length || 0} · Left out by rules: ${d.hidden?.length || 0}</li>` : `<li>(Old-style digest – this person isn't on the to-do version yet)</li>`}
 ${d.errors.length ? `<li style="color:#b42318">Problems: ${esc(d.errors.join(" · "))}</li>` : ""}</ul>`);
   } catch (e) { return html(`<h2 style="color:#b42318">It failed</h2><p>${esc(String(e.message || e))}</p>`); }
 }
