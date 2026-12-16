@@ -419,3 +419,27 @@ export async function handleDigestUpdatesHook(request, env, D) {
 }
 // helpers handed to actions.js (avoids a circular import)
 export const G = { googleToken, SCOPE_READ, sendMail, PEOPLE };
+
+// Test page: GET shows a form; POST (with the admin key typed in the browser) builds one person's digest now and emails it to them.
+// The key is typed into the page, never put in a link.
+export async function handleDigestTestPage(request, env, D) {
+  const html = (body) => new Response(`<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Test digest</title>
+<body style="font-family:Arial,sans-serif;max-width:520px;margin:40px auto;padding:0 16px;color:#222">${body}</body>`, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "referrer-policy": "no-referrer" } });
+  const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  if (request.method === "GET") return html(`<h2>Send a test digest now</h2><form method="post">
+<p><label>Who<br><select name="email" style="width:100%;padding:10px;font-size:16px">${PEOPLE.map((p) => `<option value="${esc(p.email)}">${esc(p.name)}</option>`).join("")}</select></label></p>
+<p><label>Admin key<br><input type="password" name="key" autocomplete="off" style="width:100%;padding:10px;font-size:16px"></label></p>
+<p><button style="background:#E87600;color:#fff;border:0;border-radius:8px;padding:12px 20px;font-size:16px;font-weight:bold">Build and email it now</button></p>
+<p style="color:#666;font-size:13px">Takes up to a minute. It's a real run: items it creates go into Digest Items and carry on into tomorrow's digest.</p></form>`);
+  if (request.method !== "POST") return new Response("Method not allowed", { status: 405 });
+  const form = await request.formData();
+  if (!env.ADMIN_KEY || String(form.get("key") || "") !== env.ADMIN_KEY) return html(`<h2>Wrong key</h2><p><a href="">Try again</a></p>`);
+  try {
+    const d = await buildDigest(env, D, String(form.get("email") || ""));
+    await sendDigest(env, d.person.email, d.person.email, d.html);
+    const n = d.items ? d.items.length : null;
+    return html(`<h2 style="color:#067647">Sent to ${esc(d.person.name)}</h2><p>Check the inbox for “Your day – …”.</p>
+<ul><li>Emails read: ${d.emailsRead}</li>${n != null ? `<li>Items on the list: ${n}</li><li>Closed automatically: ${d.closedToday?.length || 0}</li><li>Couldn't place from updates: ${d.unplaced?.length || 0}</li>` : `<li>(Old-style digest – this person isn't on the to-do version yet)</li>`}
+${d.errors.length ? `<li style="color:#b42318">Problems: ${esc(d.errors.join(" · "))}</li>` : ""}</ul>`);
+  } catch (e) { return html(`<h2 style="color:#b42318">It failed</h2><p>${esc(String(e.message || e))}</p>`); }
+}
