@@ -62,12 +62,12 @@ async function listAll(at, env, table, formula, max = 500) {
 }
 async function patchMany(at, env, table, rows) {
   for (let i = 0; i < rows.length; i += 10)
-    await at(env, table, { method: "PATCH", body: JSON.stringify({ typecast: true, records: rows.slice(i, i + 10) }) });
+    await at(env, table, { method: "PATCH", body: JSON.stringify({ typecast: true, returnFieldsByFieldId: true, records: rows.slice(i, i + 10) }) });
 }
 async function createMany(at, env, table, rows) {
   const out = [];
   for (let i = 0; i < rows.length; i += 10) {
-    const d = await at(env, table, { method: "POST", body: JSON.stringify({ typecast: true, records: rows.slice(i, i + 10).map((fields) => ({ fields })) }) });
+    const d = await at(env, table, { method: "POST", body: JSON.stringify({ typecast: true, returnFieldsByFieldId: true, records: rows.slice(i, i + 10).map((fields) => ({ fields })) }) });
     out.push(...d.records);
   }
   return out;
