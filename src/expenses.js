@@ -47,7 +47,7 @@ export async function handleExpenses(request, env, url, H) {
     const [jobs, sups, pos, hires] = await Promise.all([
       listAll(at, env, T_JOBS, `&fields[]=${J.no}&fields[]=${J.legacy}&fields[]=${J.ref}&fields[]=${J.site}&fields[]=${J.status}&fields[]=${J.client}`),
       listAll(at, env, T_SUP, `&fields[]=${S.name}&fields[]=${S.active}&fields[]=${S.aka}`),
-      listAll(at, env, T_PO, `&filterByFormula=${encodeURIComponent("OR({Status}='Issued',{Status}='Part invoiced')")}&fields[]=${P.no}&fields[]=${P.job}&fields[]=${P.supplier}&fields[]=${P.value}&fields[]=${P.centre}&fields[]=${P.billed}&fields[]=${P.what}&fields[]=${P.supName}`),,
+      listAll(at, env, T_PO, `&filterByFormula=${encodeURIComponent("OR({Status}='Issued',{Status}='Part invoiced')")}&fields[]=${P.no}&fields[]=${P.job}&fields[]=${P.supplier}&fields[]=${P.value}&fields[]=${P.centre}&fields[]=${P.billed}&fields[]=${P.what}&fields[]=${P.supName}`),
       listAll(at, env, T_HIRE, `&filterByFormula=${encodeURIComponent("AND({Owned / Hired}='Hired',NOT({Invoicing Complete}))")}&fields[]=${HI.item}&fields[]=${HI.job}&fields[]=${HI.company}&fields[]=${HI.on}&fields[]=${HI.off}`).catch(() => [])
     ]);
     const jobOpts = jobs.filter((j) => EXP_JOB_STATUSES.has(nm(j.fields[J.status])) && (j.fields[J.no] || j.fields[J.legacy]))
