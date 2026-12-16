@@ -162,11 +162,6 @@ export default {
       if (env.TIMESHEET_MAIL_OFF !== "1" && /^Sun 15:0/.test(n)) ctx.waitUntil(tsMail(env, "sunday"));
       if (env.TIMESHEET_MAIL_OFF !== "1" && /^Mon 12:0/.test(n)) ctx.waitUntil(tsMail(env, "monday")); }
     if (STAGE_FOLDERS_LIVE && env.STAGE_FOLDERS_OFF !== "1" && env.SELF && env.FOLDER_HOOK_KEY) ctx.waitUntil(env.SELF.fetch(new Request("https://internal/hooks/job-stages", { method: "POST", headers: { "x-hook-key": env.FOLDER_HOOK_KEY, "content-type": "application/json" }, body: "{}" })).then(async (r) => console.log("job-stages", r.status, (await r.text()).slice(0, 500))).catch((e) => console.error("job-stages failed", e)));
-    // ONE-OFF TEST (remove after): resend Aaron's to-do digest once at the 15:40 run on 16 Dec 2026 (after the blank-titles fix)
-    { const n = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/London", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date());
-      if (/^2026-12-16, 15:4\d/.test(n) && env.SELF && env.FOLDER_HOOK_KEY)
-        ctx.waitUntil(env.SELF.fetch(new Request("https://internal/hooks/digest", { method: "POST", headers: { "x-hook-key": env.FOLDER_HOOK_KEY, "content-type": "application/json" }, body: JSON.stringify({ email: "aaron" + "@completecivils.com" }) }))
-          .then(async (r) => console.log("test digest", r.status, (await r.text()).slice(0, 300))).catch((e) => console.error("test digest failed", e))); }
     if (env.FILE_SYNC_OFF === "1") return;
     ctx.waitUntil(runFileSync(env, { at, json }, { max: 4 }).then((r) => console.log("file-sync", JSON.stringify({ filed: r.filed.length, dup: r.duplicates.length, exc: r.exceptions.length, remaining: r.remaining }))).catch((e) => console.error("file-sync failed", e)));
   },
@@ -174,7 +169,7 @@ export default {
     const url = new URL(request.url);
     try {
       if (url.pathname === "/health") return health(env);
-      if (url.pathname === "/version") return json({ ok: true, deployedFrom: "github", build: "2026-12-16-digest-fix1" });
+      if (url.pathname === "/version") return json({ ok: true, deployedFrom: "github", build: "2026-12-16-digest-fix1b" });
       if (url.pathname === "/hooks/job-folders") return await handleJobFolders(request, env, { at, json });
       if (url.pathname === "/hooks/job-stages") return await handleStageMoves(request, env, { at, json });
       if (url.pathname === "/admin/folder-cleanup") return await handleFolderCleanup(request, env, { at, json });
