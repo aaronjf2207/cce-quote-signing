@@ -15,6 +15,7 @@
 //  - Nothing in SharePoint is ever overwritten or deleted.
 //  - Anything it can't do (no folder, too big, SharePoint error) -> logged as Exception and retried next run.
 //  - Jobs still at Enquiry have no folder yet; their files are picked up once the folder exists.
+//  - Lost / declined jobs with no folder (lost at enquiry) are skipped, not raised as Exceptions.
 
 import { graphToken, graphFn, cleanPart } from "./folders.js";
 import { classify } from "./restructure.js";
@@ -136,7 +137,7 @@ export async function runFileSync(env, D, opts = {}) {
   const dryRun = !!opts.dryRun;
   const max = Math.max(1, Math.min(Number(opts.max) || 4, 6)); // Cloudflare allows ~50 calls per run; each file takes ~7
   const started = Date.now();
-  const report = { dryRun, filed: [], duplicates: [], exceptions: [], wouldFile: [], waitingForFolder: 0, remaining: 0 };
+  const report = { dryRun, filed: [], duplicates: [], exceptions: [], wouldFile: [], waitingForFolder: 0, lostNoFolder: 0, remaining: 0 };
 
   // what's already been done
   const logs = await listAll(at, env, T_FILES, [L.att, L.status]);
@@ -239,6 +240,9 @@ export async function runFileSync(env, D, opts = {}) {
     }
     if (!job.fields[J.folder]) {
       if (status === "Enquiry" || !status) { report.waitingForFolder++; continue; }
+      // Lost enquiries never get a folder (the folder automation skips them), so there is nothing to file into.
+      // Skip quietly instead of raising an Exception. Lost jobs that already had a folder still file (it sits in Archive).
+      if (status === "Lost / declined") { report.lostNoFolder++; continue; }
       if (!dryRun && !t.logId) await writeLog(t, { [L.status]: "Exception", [L.name]: t.a.filename, [L.note]: "The job has no SharePoint Folder link." });
       report.exceptions.push({ job: ref, file: t.a.filename, reason: "job has no SharePoint folder" });
       continue;
