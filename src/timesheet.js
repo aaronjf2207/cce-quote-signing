@@ -20,6 +20,7 @@ const CAT = { item: "fldkGvv9OfopbfA5b", sup: "fldvz2jDSjoD3y6ND", cat: "fldaFQm
 const HR = { item: "fld5VkTfiIBMxgFX0", cat: "fldSSKXzV0GHalRU5", owned: "fld33tkBIOFWtN4FW", status: "fldwAz3h9ekCOUpDp", job: "fldYEz0hdehYNjvhx", supText: "fldT3yTS2q7M6L8vt",
   on: "fldLMh9u1tvhHQnL5", off: "fldos7sJQWPTVaHCx", notes: "fldN5t0GYgPio4nxN", catItem: "fldpXac7dBqULplTN", company: "fldPwcwt0a0gss1vF", day: "fld20qD02tR5hEakx", week: "fldyTD5SM2XWxVNz2", by: "fldtzA2UjRfxW17QQ" };
 const SUP = { name: "fldf9YT1W1Phl7tvU", active: "fldb7imyZdjgiXthI", notes: "fldk3P46trxqcpnDf" };
+const CATALOGUE_URL = "https://airtable.com/appHo9L8pJ43Eivy7/pagKGQ43ig61eby6m";
 const HIRE_CATS = ["Plant", "Tools", "Welfare", "Traffic management", "Other"];
 const RETURNED = "Returned / off-hired";
 const VH = { reg: "fldZ7wsCA30Qu9fUv", desc: "fld0LRmAsi2JlUs5x", active: "fldWLqGTT0HZM0LpW" };
@@ -190,7 +191,7 @@ async function saveHires(at, env, person, week, h) {
 // ================================================================== routes
 export async function handleTimesheet(request, env, ctx, url, H) {
   const { at, json, page, upload } = H;
-  const m = url.pathname.match(/^\/t\/([A-Za-z0-9_-]{20,64})(\/(submit|team|signoff))?\/?$/);
+  const m = url.pathname.match(/^\/t\/([A-Za-z0-9_-]{20,64})(\/(submit|team|signoff|resend))?\/?$/);
   const bad = () => page("Timesheet", `<main><div class="card notice"><h2>Link not recognised</h2><p>This timesheet link isn't active. Ask the office to send you your link again.</p></div></main>`, 404, TS_CSS);
   if (!m) return bad();
   const person = await personByToken(at, env, m[1]);
@@ -201,6 +202,11 @@ export async function handleTimesheet(request, env, ctx, url, H) {
 
   if (action === "submit" && request.method === "POST") return submit(request, env, H, person);
   if (action === "signoff" && request.method === "POST") return signoff(request, env, H, person);
+  if (action === "resend") {
+    if (!person.fields[ST.email]) return page("Timesheet", `<main><div class="card notice"><h2>No email on file</h2><p>Ask the office to add your email address.</p></div></main>`, 200, TS_CSS);
+    await sendLinkEmail(env, person, week);
+    return page("Timesheet", `<main><div class="card notice"><h2>Sent</h2><p>Your timesheet link for w/c ${escH(nice(week))} has been emailed to you.</p></div></main>`, 200, TS_CSS);
+  }
   if (request.method !== "GET") return json({ error: "Method not allowed" }, 405);
   if (action === "team") {
     if (!person.fields[ST.sup]) return page("Timesheet", `<main><div class="card notice"><h2>Supervisors only</h2><p><a href="/t/${m[1]}">Back to your timesheet</a></p></div></main>`, 403, TS_CSS);
@@ -474,6 +480,12 @@ export async function sendSundayLinks(env, D, start = 0, onlyTo = "") {
   const staff = all.slice(start, start + CHUNK);
   let sent = 0;
   for (const s of staff) {
+    try { await sendLinkEmail(env, s, week); sent++; } catch (e) { console.error("timesheet link", s.fields[ST.email], e.message); }
+  }
+  return { week, sent, next: start + CHUNK < all.length ? start + CHUNK : null };
+}
+async function sendLinkEmail(env, s, week) {
+  {
     const link = `${BASE_URL}/t/${s.fields[ST.token]}?w=${week}`;
     const html = mail(`Timesheet – w/c ${nice(week, { day: "numeric", month: "long" })}`, `<p>Hi ${escH(String(s.fields[ST.name]).split(" ")[0])},</p>
 <p>Please fill in your hours for this week: which job each day, how many hours, and the van you used. It takes a couple of minutes on your phone.</p>
@@ -481,9 +493,8 @@ ${button(link, "Fill in my timesheet")}
 <p>Bought fuel or materials? Log the receipts on the <a href="${BASE_URL}/expenses">expense page</a> too.</p>
 ${s.fields[ST.sup] ? `<p>As a supervisor, once your team have sent theirs, <a href="${BASE_URL}/t/${s.fields[ST.token]}/team?w=${week}">check and sign them off here</a>.</p>` : ""}
 <p style="color:#6b6b6b;font-size:13px">Please send it by Monday morning. This link is just for you – don't share it.</p>`);
-    try { await sendMail(env, FROM, s.fields[ST.email], `Timesheet for w/c ${nice(week)} – please fill in`, html, "CCE Timesheets"); sent++; } catch (e) { console.error("timesheet link", s.fields[ST.email], e.message); }
+    await sendMail(env, FROM, s.fields[ST.email], `Timesheet for w/c ${nice(week)} – please fill in`, html, "CCE Timesheets");
   }
-  return { week, sent, next: start + CHUNK < all.length ? start + CHUNK : null };
 }
 // Monday 12pm: chase anyone missing last week, remind supervisors with unsigned teams, list to the office
 export async function sendMondayChase(env, D, start = 0) {
@@ -689,6 +700,9 @@ ${s.fields[TS.notes] ? `<p style="margin:0 0 4px;font-size:13px;color:#6b6b6b">N
   let plantTot = 0;
   const plantRows = usage.map((u) => { const c = u.days.length * (Number(pl[u.pid]?.flduYKrHg9kHsCQZE) || 0); plantTot += c;
     return `<tr>${TD(escH(pl[u.pid]?.[PL.name] || "Machine"))}${TD(escH(jl[u.job] || ""))}${TD(`${u.days.length} (${u.days.join(", ")})`, 1)}${TD(c ? money(c) : "no rate", 1)}</tr>`; }).join("");
+  const unchecked = await listAll(at, env, T.cat, `&filterByFormula=${f("AND({Needs Checking},{Active})")}&fields[]=${CAT.item}`).catch(() => []);
+  const uncheckedIds = new Set(unchecked.map((c) => c.id));
+  const newItems = [...new Set(hires.filter((h) => uncheckedIds.has(first(h.fields[HR.catItem]))).map((h) => h.fields[HR.item] || ""))];
   let hireTot = 0;
   const hireRows = hires.map((h) => { const c = hireWeekCost(h.fields[HR.on], h.fields[HR.off], h.fields[HR.day], h.fields[HR.week], week); hireTot += c;
     return `<tr>${TD(`${escH(h.fields[HR.item] || "")}<br><span style="color:#6b6b6b;font-size:12px">${escH(hcat.supName[first(h.fields[HR.company])] || h.fields[HR.supText] || "")} · ${escH(st[first(h.fields[HR.by])]?.[ST.name] || "")}</span>`)}${TD(escH(jl[first(h.fields[HR.job])] || ""))}${TD(`${escH(nice(String(h.fields[HR.on] || "").slice(0, 10) || week))} – ${escH(h.fields[HR.off] ? nice(String(h.fields[HR.off]).slice(0, 10)) : "?")}${nm(h.fields[HR.status]) === RETURNED ? " (back)" : ""}`)}${TD(money(c), 1)}</tr>`; }).join("");
@@ -702,6 +716,7 @@ ${supNotes ? `<p><b>Supervisor's note:</b> ${escH(supNotes)}</p>` : ""}
 <h3 style="font-size:15px;margin:18px 0 4px">By job</h3><table style="border-collapse:collapse;width:100%"><tr>${TH("Job")}${TH("Hours", 1)}${TH("Labour + vans", 1)}</tr>${jobRows}</table>
 ${personBlocks}
 <h3 style="font-size:15px;margin:20px 0 4px">Plant and machines</h3>${plantRows ? `<table style="border-collapse:collapse;width:100%"><tr>${TH("Machine")}${TH("Job")}${TH("Days", 1)}${TH("Cost", 1)}</tr>${plantRows}</table>` : "<p>None.</p>"}
+${newItems.length ? `<p style="background:#FFF5E8;border:1px solid #E87600;border-radius:6px;padding:8px 10px;margin:18px 0 0"><b>New hire items to check:</b> ${newItems.map(escH).join(", ")} – added by the team, rate needs checking.</p>` : ""}
 <h3 style="font-size:15px;margin:20px 0 4px">Hired plant and tools</h3>${hireRows ? `<table style="border-collapse:collapse;width:100%"><tr>${TH("Item")}${TH("Job")}${TH("On – off hire")}${TH("This week", 1)}</tr>${hireRows}</table><p style="font-size:12px;color:#6b6b6b">Hire is an estimate until the hire company's invoice is logged against it.</p>` : "<p>None.</p>"}
 ${button("https://airtable.com/appHo9L8pJ43Eivy7/pag66rGezKBUzWmaD", "Approve in the job system")}
 <p style="font-size:12px;color:#6b6b6b">Rates and costs are management only – don't forward this email.</p>`);
@@ -714,8 +729,9 @@ export function offHireDue() { const n = london(); return n.hour === 7 && n.minu
 export async function runOffHireAlert(env, D) {
   const today = london().iso, tomorrow = addDays(today, 1);
   const formula = `AND({Owned / Hired}='Hired',{Status}!='${RETURNED}',{Off Hire Date},NOT(IS_AFTER({Off Hire Date},'${tomorrow}')))`;
-  const hires = await listAll(D.at, env, T.hire, `&filterByFormula=${f(formula)}`);
-  if (!hires.length) return { due: 0 };
+  const [hires, toCheck] = await Promise.all([listAll(D.at, env, T.hire, `&filterByFormula=${f(formula)}`),
+    listAll(D.at, env, T.cat, `&filterByFormula=${f("AND({Needs Checking},{Active})")}`)]);
+  if (!hires.length && !toCheck.length) return { due: 0, check: 0 };
   const [{ jobOpts }, staff, hcat] = await Promise.all([options(D.at, env), listAll(D.at, env, T.staff, `&fields[]=${ST.name}`), hireCatalogue(D.at, env)]);
   const jl = Object.fromEntries(jobOpts.map((j) => [j.id, j.label])), sn = Object.fromEntries(staff.map((x) => [x.id, x.fields[ST.name]]));
   const groups = [["Overdue", (d) => d < today], ["Due back today", (d) => d === today], ["Due back tomorrow", (d) => d === tomorrow]];
@@ -725,9 +741,15 @@ export async function runOffHireAlert(env, D) {
     return `<h3 style="font-size:15px;margin:16px 0 4px;color:${title === "Overdue" ? "#b3261e" : "#2b2b2b"}">${title} (${rows.length})</h3><table style="border-collapse:collapse;width:100%"><tr>${TH("Item")}${TH("Hire company")}${TH("Job")}${TH("Due back", 1)}</tr>${rows.map((h) =>
       `<tr>${TD(`${escH(h.fields[HR.item] || "")}${(h.fields[HR.by] || []).length ? `<br><span style="color:#6b6b6b;font-size:12px">hired by ${escH(sn[first(h.fields[HR.by])] || "")}</span>` : ""}`)}${TD(escH(hcat.supName[first(h.fields[HR.company])] || h.fields[HR.supText] || ""))}${TD(escH(jl[first(h.fields[HR.job])] || ""))}${TD(escH(nice(String(h.fields[HR.off]).slice(0, 10), { weekday: "short", day: "numeric", month: "short" })), 1)}</tr>`).join("")}</table>`;
   }).join("");
-  const html = mail("Plant and tool hire due back", `<p>Ring the hire company to off-hire (or extend), then update it on the Plant & hire page – or the person who hired it marks it as gone back on their timesheet.</p>${body}${button("https://airtable.com/appHo9L8pJ43Eivy7/pag3Mj91ytq3KAU0g", "Open Plant & hire")}`);
+  const checkHtml = toCheck.length ? `<h3 style="font-size:15px;margin:22px 0 4px">New hire items to check (${toCheck.length})</h3>
+<p style="margin:0 0 6px;font-size:13px;color:#6b6b6b">Added by the team from their timesheets. Check the rate is right, then untick Needs checking on the Hire catalogue page.</p>
+<table style="border-collapse:collapse;width:100%"><tr>${TH("Item")}${TH("Hire company")}${TH("Day", 1)}${TH("Week", 1)}</tr>${toCheck.map((c) =>
+    `<tr>${TD(`${escH(c.fields[CAT.item] || "")}${c.fields[CAT.addedBy] ? `<br><span style="color:#6b6b6b;font-size:12px">added by ${escH(c.fields[CAT.addedBy])}</span>` : ""}`)}${TD(escH(hcat.supName[first(c.fields[CAT.sup])] || ""))}${TD(c.fields[CAT.day] ? money(c.fields[CAT.day]) : "–", 1)}${TD(c.fields[CAT.week] ? money(c.fields[CAT.week]) : "–", 1)}</tr>`).join("")}</table>
+${button(CATALOGUE_URL, "Open Hire catalogue")}` : "";
+  const html = mail(hires.length ? "Plant and tool hire due back" : "Hire items to check", `${hires.length ? `<p>Ring the hire company to off-hire (or extend), then update it on the Plant & hire page – or the person who hired it marks it as gone back on their timesheet.</p>${body}${button("https://airtable.com/appHo9L8pJ43Eivy7/pag3Mj91ytq3KAU0g", "Open Plant & hire")}` : ""}${checkHtml}`);
   const to = await settingEmails(D.at, env, "Off-hire alert");
   const overdue = hires.filter((h) => String(h.fields[HR.off]).slice(0, 10) < today).length;
-  await sendMail(env, FROM, to.join(", "), `Hire due back: ${hires.length} item${hires.length === 1 ? "" : "s"}${overdue ? ` (${overdue} overdue)` : ""}`, html, "CCE Timesheets");
-  return { due: hires.length, overdue };
+  const subj = [hires.length ? `Hire due back: ${hires.length} item${hires.length === 1 ? "" : "s"}${overdue ? ` (${overdue} overdue)` : ""}` : "", toCheck.length ? `${toCheck.length} new hire item${toCheck.length === 1 ? "" : "s"} to check` : ""].filter(Boolean).join(" · ");
+  await sendMail(env, FROM, to.join(", "), subj, html, "CCE Timesheets");
+  return { due: hires.length, overdue, check: toCheck.length };
 }
