@@ -16,7 +16,6 @@
 import { handleFileSync, runFileSync } from "./filing.js";
 import { handleDigestAdmin, handleDigestHook, runDailyDigests, handleDigestUpdatesHook, handleDigestTestPage, G as DIGEST_G } from "./digest.js";
 import { handleActionLink } from "./actions.js";
-import { PEOPLE as PEOPLE_FOR_TEST } from "./digest.js";
 import { handleTrainingSync, runTrainingSync } from "./training.js";
 import { handleGleniganDocs } from "./glenigan.js";
 import { handleStageMoves, handleFolderCleanup } from "./stages.js";
@@ -163,12 +162,6 @@ export default {
       if (env.TIMESHEET_MAIL_OFF !== "1" && /^Sun 15:0/.test(n)) ctx.waitUntil(tsMail(env, "sunday"));
       if (env.TIMESHEET_MAIL_OFF !== "1" && /^Mon 12:0/.test(n)) ctx.waitUntil(tsMail(env, "monday")); }
     if (STAGE_FOLDERS_LIVE && env.STAGE_FOLDERS_OFF !== "1" && env.SELF && env.FOLDER_HOOK_KEY) ctx.waitUntil(env.SELF.fetch(new Request("https://internal/hooks/job-stages", { method: "POST", headers: { "x-hook-key": env.FOLDER_HOOK_KEY, "content-type": "application/json" }, body: "{}" })).then(async (r) => console.log("job-stages", r.status, (await r.text()).slice(0, 500))).catch((e) => console.error("job-stages failed", e)));
-    // ONE-OFF TEST (remove after): send Phil a to-do digest once at the 16:40 run on 16 Dec 2026
-    { const n = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/London", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date());
-      const phil = PEOPLE_FOR_TEST.find((p) => p.name === "Phil");
-      if (/^2026-12-16, 16:4\d/.test(n) && phil && env.SELF && env.FOLDER_HOOK_KEY)
-        ctx.waitUntil(env.SELF.fetch(new Request("https://internal/hooks/digest", { method: "POST", headers: { "x-hook-key": env.FOLDER_HOOK_KEY, "content-type": "application/json" }, body: JSON.stringify({ email: phil.email }) }))
-          .then(async (r) => console.log("test digest phil", r.status, (await r.text()).slice(0, 300))).catch((e) => console.error("test digest failed", e))); }
     if (env.FILE_SYNC_OFF === "1") return;
     ctx.waitUntil(runFileSync(env, { at, json }, { max: 4 }).then((r) => console.log("file-sync", JSON.stringify({ filed: r.filed.length, dup: r.duplicates.length, exc: r.exceptions.length, remaining: r.remaining }))).catch((e) => console.error("file-sync failed", e)));
   },
@@ -176,7 +169,7 @@ export default {
     const url = new URL(request.url);
     try {
       if (url.pathname === "/health") return health(env);
-      if (url.pathname === "/version") return json({ ok: true, deployedFrom: "github", build: "2026-12-16-digest-phil" });
+      if (url.pathname === "/version") return json({ ok: true, deployedFrom: "github", build: "2026-12-16-digest-phil-b" });
       if (url.pathname === "/hooks/job-folders") return await handleJobFolders(request, env, { at, json });
       if (url.pathname === "/hooks/job-stages") return await handleStageMoves(request, env, { at, json });
       if (url.pathname === "/admin/folder-cleanup") return await handleFolderCleanup(request, env, { at, json });
