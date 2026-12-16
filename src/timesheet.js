@@ -257,8 +257,8 @@ async function ownPage(env, H, person, token, week) {
 <form id="f">
 <div class="card"><h2>Your supervisor this week</h2><select id="sup" required><option value="">Choose your supervisor…</option>${sups.map((s) => `<option value="${s.id}"${s.id === init.sup ? " selected" : ""}>${escH(s.label)}</option>`).join("")}</select></div>
 <div id="days"></div>
-<div class="card" id="hireCard"><h2>Plant and tool hire</h2><p class="small" style="margin-top:-6px">Anything hired from a hire company. Pick the company, then the item. Tell us when it goes back so we're not paying for it.</p>
-<div id="curHires"></div><div id="newHires"></div><button type="button" class="add" id="addHire">+ Add hired plant or tools</button><p class="small" id="hireTot" style="margin:10px 0 0"></p></div>
+<div class="card" id="hireCard"><h2>Plant and machines</h2><p class="small" style="margin-top:-6px">Any plant, machines or tools used – hired or our own. Pick the company, then the item. Tell us when it goes back so we're not paying for it.</p>
+<div id="curHires"></div><div id="newHires"></div><button type="button" class="add" id="addHire">+ Add plant or tools</button><p class="small" id="hireTot" style="margin:10px 0 0"></p></div>
 <div class="card"><h2>Anything else?</h2><label for="notes">Notes for your supervisor or the office <span>(optional)</span></label><textarea id="notes" rows="3">${escH(status === "Queried" ? "" : init.notes)}</textarea></div>
 <div class="card exp"><h2>Bought anything this week?</h2><p>Fuel, materials or anything else: log the receipt on the expense page so it goes on the right job.</p><p><a class="btn sec" href="/expenses" target="_blank" rel="noopener">Log a receipt</a></p></div>
 <div class="card"><p class="tot" id="tot"></p><button class="btn" type="submit" id="go">Send my timesheet</button><p class="err" id="err"></p></div>
@@ -386,10 +386,9 @@ ${ownDone ? "" : `<div class="card" style="border-color:var(--o)"><h2>Do your ow
 <div class="card"><h2>Team hours <span class="small">(${team.length} timesheet${team.length === 1 ? "" : "s"} · ${r2(grand)} hrs)</span></h2>
 ${cards || `<p>Nobody has sent a timesheet naming you as supervisor for this week yet.</p>`}
 <p class="small">Something wrong? Ask them to change it from their link, then sign again. Their timesheet is locked once you sign.</p></div>
-<div class="card"><h2>Plant and tool hire</h2>${teamHires.length ? `<table class="tsum"><tr><th>Item</th><th>Job</th><th>On / off hire</th><th class="n">This week</th></tr>${teamHires.map((h) => `<tr><td>${escH(h.fields[HR.item] || "")}<br><span class="small">${escH(hcat.supName[(h.fields[HR.company] || [])[0]] || h.fields[HR.supText] || "")} · ${escH(names[(h.fields[HR.by] || [])[0]] || "")}</span></td><td>${escH(jl[(h.fields[HR.job] || [])[0]] || "")}</td><td>${escH(nice(String(h.fields[HR.on] || "").slice(0, 10) || week))} – ${escH(h.fields[HR.off] ? nice(String(h.fields[HR.off]).slice(0, 10)) : "?")}${nm(h.fields[HR.status]) === RETURNED ? " (back)" : ""}</td><td class="n">£${hireWeekCost(h.fields[HR.on], h.fields[HR.off], h.fields[HR.day], h.fields[HR.week], week).toFixed(2)}</td></tr>`).join("")}</table><p class="small">Estimates. Each person updates their own hire on their timesheet.</p>` : "<p>No hired plant or tools on your team's timesheets this week.</p>"}</div>
+<div class="card"><h2>Plant and machines</h2>${teamHires.length ? `<table class="tsum"><tr><th>Item</th><th>Job</th><th>On / off hire</th><th class="n">This week</th></tr>${teamHires.map((h) => `<tr><td>${escH(h.fields[HR.item] || "")}<br><span class="small">${escH(hcat.supName[(h.fields[HR.company] || [])[0]] || h.fields[HR.supText] || "")} · ${escH(names[(h.fields[HR.by] || [])[0]] || "")}</span></td><td>${escH(jl[(h.fields[HR.job] || [])[0]] || "")}</td><td>${escH(nice(String(h.fields[HR.on] || "").slice(0, 10) || week))} – ${escH(h.fields[HR.off] ? nice(String(h.fields[HR.off]).slice(0, 10)) : "?")}${nm(h.fields[HR.status]) === RETURNED ? " (back)" : ""}</td><td class="n">£${hireWeekCost(h.fields[HR.on], h.fields[HR.off], h.fields[HR.day], h.fields[HR.week], week).toFixed(2)}</td></tr>`).join("")}</table><p class="small">Estimates. Each person updates their own on their timesheet.</p>` : "<p>No plant or machines on your team's timesheets this week.</p>"}</div>
 <form id="f">
-<div class="card"><h2>Plant and machines used</h2><p class="small">Add each machine and the job it was on, then tick the days it was used.</p>
-<div id="plant"></div><button type="button" class="add" id="addPlant">+ Add a machine</button></div>
+<div class="hide"><div id="plant"></div><button type="button" id="addPlant"></button></div>
 <div class="card"><h2>Sign off</h2><label for="notes">Notes for the office <span>(optional)</span></label><textarea id="notes" rows="3">${escH(mineSo?.fields[SO.notes] || "")}</textarea>
 <label>Your signature</label><div class="padwrap"><canvas id="pad"></canvas><div class="padhint" id="hint">Sign here</div></div><div class="padbtns"><button type="button" id="clr">Clear</button></div>
 <label class="tick"><input type="checkbox" id="conf"> I've checked these hours and I'm happy they're right.</label>
@@ -398,7 +397,7 @@ ${cards || `<p>Nobody has sent a timesheet naming you as supervisor for this wee
 <div class="card ok hide" id="done"><h2>Signed off</h2><p>Thanks – the office will approve the week.</p></div>
 </main>
 <script>
-const JOBS=${JSON.stringify(jobOpts.map((j) => [j.id, j.label, j.live]))},PLANT=${JSON.stringify(plantOpts)},PREV=${JSON.stringify(prevUsage)},WEEK="${week}",T="/t/${token}",DAYS=${JSON.stringify(DAYS)};
+const JOBS=${JSON.stringify(jobOpts.map((j) => [j.id, j.label, j.live]))},PLANT=[],PREV=[],WEEK="${week}",T="/t/${token}",DAYS=${JSON.stringify(DAYS)};
 ${SO_JS}
 </script>`, 200, TS_CSS);
 }
@@ -710,14 +709,11 @@ ${s.fields[TS.notes] ? `<p style="margin:0 0 4px;font-size:13px;color:#6b6b6b">N
   const html = mail(`Timesheets signed off – w/c ${nice(week, { day: "numeric", month: "long" })}`, `
 <p><b>${escH(sup.fields[ST.name])}</b> has signed off <b>${sheets.length}</b> timesheet${sheets.length === 1 ? "" : "s"}: <b>${r2(totHrs)} hours</b>.</p>
 <table style="border-collapse:collapse;width:100%;margin:6px 0 14px">
-<tr>${TD("Labour")}${TD(money(totLab), 1)}</tr><tr>${TD("Vans")}${TD(money(totVan), 1)}</tr><tr>${TD("Plant (own)")}${TD(money(plantTot), 1)}</tr>
-<tr>${TD("Hired plant & tools (estimate, this week)")}${TD(money(hireTot), 1)}</tr><tr>${TD("<b>Total</b>")}${TD(`<b>${money(totLab + totVan + plantTot + hireTot)}</b>`, 1)}</tr></table>
+<tr>${TD("Labour")}${TD(money(totLab), 1)}</tr><tr>${TD("Vans")}${TD(money(totVan), 1)}</tr><tr>${TD("Plant and machines (estimate, this week)")}${TD(money(hireTot), 1)}</tr><tr>${TD("<b>Total</b>")}${TD(`<b>${money(totLab + totVan + hireTot)}</b>`, 1)}</tr></table>
 ${supNotes ? `<p><b>Supervisor's note:</b> ${escH(supNotes)}</p>` : ""}
 <h3 style="font-size:15px;margin:18px 0 4px">By job</h3><table style="border-collapse:collapse;width:100%"><tr>${TH("Job")}${TH("Hours", 1)}${TH("Labour + vans", 1)}</tr>${jobRows}</table>
 ${personBlocks}
-<h3 style="font-size:15px;margin:20px 0 4px">Plant and machines</h3>${plantRows ? `<table style="border-collapse:collapse;width:100%"><tr>${TH("Machine")}${TH("Job")}${TH("Days", 1)}${TH("Cost", 1)}</tr>${plantRows}</table>` : "<p>None.</p>"}
-${newItems.length ? `<p style="background:#FFF5E8;border:1px solid #E87600;border-radius:6px;padding:8px 10px;margin:18px 0 0"><b>New hire items to check:</b> ${newItems.map(escH).join(", ")} – added by the team, rate needs checking.</p>` : ""}
-<h3 style="font-size:15px;margin:20px 0 4px">Hired plant and tools</h3>${hireRows ? `<table style="border-collapse:collapse;width:100%"><tr>${TH("Item")}${TH("Job")}${TH("On – off hire")}${TH("This week", 1)}</tr>${hireRows}</table><p style="font-size:12px;color:#6b6b6b">Hire is an estimate until the hire company's invoice is logged against it.</p>` : "<p>None.</p>"}
+<h3 style="font-size:15px;margin:20px 0 4px">Plant and machines</h3>${hireRows ? `<table style="border-collapse:collapse;width:100%"><tr>${TH("Item")}${TH("Job")}${TH("On – off hire")}${TH("This week", 1)}</tr>${hireRows}</table><p style="font-size:12px;color:#6b6b6b">This is an estimate until the hire company's invoice is logged against it.</p>` : "<p>None.</p>"}
 ${button("https://airtable.com/appHo9L8pJ43Eivy7/pag66rGezKBUzWmaD", "Approve in the job system")}
 <p style="font-size:12px;color:#6b6b6b">Rates and costs are management only – don't forward this email.</p>`);
   const to = await settingEmails(at, env, "Timesheet sign-off alert");
