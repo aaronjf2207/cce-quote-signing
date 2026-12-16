@@ -23,7 +23,7 @@ import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 import { handleInfo, T_JOBS } from "./info.js";
 import { handleJobFolders, handleRestructure } from "./folders.js";
 import { handleEnquiry } from "./enquiry.js";
-import { handleTimesheet, ensureTokens, handleTimesheetMailHook } from "./timesheet.js";
+import { handleTimesheet, ensureTokens, handleTimesheetMailHook, offHireDue, runOffHireAlert } from "./timesheet.js";
 import { runOverspendCheck, runSupplierWeekly, weeklyDue, handleSupplierWeeklyAdmin } from "./alerts.js";
 import { handleRfi, handleRfiManual } from "./rfi.js";
 import { handleDaciLoa } from "./loa.js";
@@ -156,6 +156,7 @@ export default {
     if (weeklyDue()) ctx.waitUntil(runSupplierWeekly(env, { at, json }).then((r) => console.log("supplier-weekly", JSON.stringify(r))).catch((e) => console.error("supplier weekly failed", e)));
     // timesheets: links for new staff; Sunday 3pm the week's link to everyone; Monday 12pm chase last week
     ctx.waitUntil(ensureTokens(env, { at, json }).catch((e) => console.error("timesheet tokens failed", e)));
+    if (offHireDue()) ctx.waitUntil(runOffHireAlert(env, { at, json }).then((r) => console.log("off-hire alert", JSON.stringify(r))).catch((e) => console.error("off-hire alert failed", e)));
     { const n = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", weekday: "short", hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date());
       if (env.TIMESHEET_MAIL_OFF !== "1" && /^Sun 15:0/.test(n)) ctx.waitUntil(tsMail(env, "sunday"));
       if (env.TIMESHEET_MAIL_OFF !== "1" && /^Mon 12:0/.test(n)) ctx.waitUntil(tsMail(env, "monday")); }

@@ -5,6 +5,9 @@
 // Picking one of the job's open POs links the expense to that PO (and its supplier) and moves the PO to
 // Part invoiced / Invoiced. "On account" spend is left Unpaid with a due date, which feeds the supplier statements.
 
+const T_HIRE = "tblPmqO00nXfipQKm";
+const HI = { item: "fld5VkTfiIBMxgFX0", job: "fldYEz0hdehYNjvhx", company: "fldPwcwt0a0gss1vF", on: "fldLMh9u1tvhHQnL5", off: "fldos7sJQWPTVaHCx" };
+const E_HIRE = "fldkUmTScxr1ShsZb";
 import { listAll, teamCode, codeHash, cookieOf, PO_CSS, escH, CATEGORIES, OH_TYPES, PO_JOB_STATUSES } from "./po.js";
 
 const T_EXP = "tblyE5c3A2G2Q5ocI", T_JOBS = "tblpcbvem25wx3v8g", T_SUP = "tblZWlMa1b8eA6rRI", T_PO = "tblHAoDkbbmQEKhBI";
@@ -41,10 +44,11 @@ export async function handleExpenses(request, env, url, H) {
   if (url.pathname === "/expenses/submit" && request.method === "POST") return submit(request, env, H);
 
   if (url.pathname === "/expenses" || url.pathname === "/expenses/") {
-    const [jobs, sups, pos] = await Promise.all([
+    const [jobs, sups, pos, hires] = await Promise.all([
       listAll(at, env, T_JOBS, `&fields[]=${J.no}&fields[]=${J.legacy}&fields[]=${J.ref}&fields[]=${J.site}&fields[]=${J.status}&fields[]=${J.client}`),
       listAll(at, env, T_SUP, `&fields[]=${S.name}&fields[]=${S.active}&fields[]=${S.aka}`),
-      listAll(at, env, T_PO, `&filterByFormula=${encodeURIComponent("OR({Status}='Issued',{Status}='Part invoiced')")}&fields[]=${P.no}&fields[]=${P.job}&fields[]=${P.supplier}&fields[]=${P.value}&fields[]=${P.centre}&fields[]=${P.billed}&fields[]=${P.what}&fields[]=${P.supName}`),
+      listAll(at, env, T_PO, `&filterByFormula=${encodeURIComponent("OR({Status}='Issued',{Status}='Part invoiced')")}&fields[]=${P.no}&fields[]=${P.job}&fields[]=${P.supplier}&fields[]=${P.value}&fields[]=${P.centre}&fields[]=${P.billed}&fields[]=${P.what}&fields[]=${P.supName}`),,
+      listAll(at, env, T_HIRE, `&filterByFormula=${encodeURIComponent("AND({Owned / Hired}='Hired',NOT({Invoicing Complete}))")}&fields[]=${HI.item}&fields[]=${HI.job}&fields[]=${HI.company}&fields[]=${HI.on}&fields[]=${HI.off}`).catch(() => [])
     ]);
     const jobOpts = jobs.filter((j) => EXP_JOB_STATUSES.has(nm(j.fields[J.status])) && (j.fields[J.no] || j.fields[J.legacy]))
       .map((j) => ({ id: j.id, label: `${j.fields[J.ref] || j.fields[J.legacy] || j.fields[J.no]} – ${j.fields[J.site] || j.fields[J.client] || "(no site name)"}`, live: nm(j.fields[J.status]) === "Live" }))
@@ -58,7 +62,9 @@ export async function handleExpenses(request, env, url, H) {
       left: p.fields[P.value] != null ? r2(p.fields[P.value] - (p.fields[P.billed] || 0)) : null,
       what: String(p.fields[P.what] || "").split("\n")[0].slice(0, 60),
     }));
-    return page("Log an expense", body(jobOpts, supOpts, poOpts), 200, PO_CSS + EXP_CSS);
+    const hireOpts = hires.map((h) => ({ id: h.id, item: String(h.fields[HI.item] || "Hired item"), job: (h.fields[HI.job] || [])[0] || "", sup: (h.fields[HI.company] || [])[0] || "",
+      on: h.fields[HI.on] || "", off: h.fields[HI.off] || "" }));
+    return page("Log an expense", body(jobOpts, supOpts, poOpts, hireOpts), 200, PO_CSS + EXP_CSS);
   }
   return page("Log an expense", `<main><div class="card"><h2>Page not found</h2><p><a href="/expenses">Go to the expense page</a></p></div></main>`, 404, PO_CSS);
 }
@@ -146,6 +152,8 @@ async function submit(request, env, H) {
   else if (s(d.newSupplier)) fields[E.notes] = `Supplier (not in list): ${s(d.newSupplier, 150)}\n` + fields[E.notes];
   if (s(d.invNo)) fields[E.invNo] = s(d.invNo, 60);
   if (po) { fields[E.po] = [po.id]; fields[E.poGiven] = po.fields[P.no]; }
+  const hireIds = (Array.isArray(d.hires) ? d.hires : []).filter(isId).slice(0, 10);
+  if (hireIds.length) fields[E_HIRE] = hireIds;
   else if (s(d.poText)) fields[E.poGiven] = s(d.poText, 40);
   if (payStatus === "Unpaid") fields[E.due] = /^\d{4}-\d{2}-\d{2}$/.test(s(d.due)) ? s(d.due) : addDays(date, 30);
 
@@ -175,10 +183,10 @@ const login = (bad) => `<div class="hero"><div class="in"><div class="kick">Expe
 ${bad ? `<p class="err" style="display:block">That code isn't right – ask the office for the current code.</p>` : ""}
 <p style="margin-top:16px"><button class="btn" type="submit">Continue</button></p></form></div></main>`;
 
-function body(jobs, sups, pos) {
+function body(jobs, sups, pos, hires = []) {
   const opt = (a) => a.map((o) => `<option value="${o.id}">${escH(o.label)}</option>`).join("");
   const sel = (a) => a.map((o) => `<option>${escH(o)}</option>`).join("");
-  const data = JSON.stringify({ sups: sups.map((x) => ({ id: x.id, n: x.label, aka: x.aka })), pos }).replace(/</g, "\\u003c");
+  const data = JSON.stringify({ sups: sups.map((x) => ({ id: x.id, n: x.label, aka: x.aka })), pos, hires }).replace(/</g, "\\u003c");
   return `<div class="hero"><div class="in"><div class="kick">Expenses</div><h1>Log an expense</h1></div></div>
 <main><form id="f">
 <div class="card"><h2>1. Photo of the receipt or invoice</h2>
@@ -193,7 +201,8 @@ function body(jobs, sups, pos) {
 <div id="ohBox" class="hide"><label for="oh">Overhead</label><select id="oh"><option value="">Choose…</option>${sel(OH_TYPES)}</select></div>
 <label for="po">Purchase order</label><select id="po"><option value="">No PO / not sure</option></select>
 <div class="pohint" id="pohint">Choose the job first to see its open POs.</div>
-<div id="poTextBox" class="hide"><label for="poText">PO number on the receipt <span>(not in the list – the office will check it)</span></label><input type="text" id="poText"></div></div>
+<div id="poTextBox" class="hide"><label for="poText">PO number on the receipt <span>(not in the list – the office will check it)</span></label><input type="text" id="poText"></div>
+<div id="hireBox" class="hide"><label>Plant or tool hire this invoice is for <span>(tick any – stops hire being counted twice)</span></label><div id="hires"></div></div></div>
 
 <div class="card"><h2>3. Details</h2>
 <label for="sup">Supplier / shop</label><select id="sup"><option value="">Choose…</option>${opt(sups)}<option value="new">+ Not in the list</option></select>
@@ -219,10 +228,14 @@ function fillPOs(){const oh=centre()==='Overheads',job=$('job').value;const list
 $('po').innerHTML='<option value="">No PO / not sure</option>'+list.map(p=>'<option value="'+p.id+'">'+p.no+' – '+(p.supName||'')+(p.left!=null?' (£'+p.left.toFixed(2)+' left)':'')+(p.what?' – '+p.what.replace(/</g,''):'')+'</option>').join('')+'<option value="other">PO not in the list…</option>';
 if([...$('po').options].some(o=>o.value===keep))$('po').value=keep;
 $('pohint').textContent=(!oh&&!job)?'Choose the job first to see its open POs.':list.length?'Pick the PO this invoice is against – it links automatically.':'No open POs for this '+(oh?'overheads':'job')+'.';}
-document.querySelectorAll('input[name=centre]').forEach(r=>r.onchange=()=>{const oh=centre()==='Overheads';$('jobBox').classList.toggle('hide',oh);$('ohBox').classList.toggle('hide',!oh);fillPOs();});
-$('job').onchange=fillPOs;
+document.querySelectorAll('input[name=centre]').forEach(r=>r.onchange=()=>{const oh=centre()==='Overheads';$('jobBox').classList.toggle('hide',oh);$('ohBox').classList.toggle('hide',!oh);fillPOs();fillHires();});
+function fillHires(){const oh=centre()==='Overheads',job=$('job').value,sup=$('sup').value;const keep=new Set([...document.querySelectorAll('#hires input:checked')].map(i=>i.value));
+const list=oh||!job?[]:D.hires.filter(h=>h.job===job&&(!sup||sup==='new'||!h.sup||h.sup===sup));
+$('hireBox').classList.toggle('hide',!list.length);
+$('hires').innerHTML=list.map(h=>'<label class="tick" style="margin-top:6px"><input type="checkbox" value="'+h.id+'"'+(keep.has(h.id)?' checked':'')+'> '+h.item.replace(/</g,'&lt;')+(h.on?' – on hire '+new Date(h.on+'T12:00:00').toLocaleDateString('en-GB',{day:'numeric',month:'short'}):'')+'</label>').join('');}
+$('job').onchange=()=>{fillPOs();fillHires()};
 $('po').onchange=()=>{$('poTextBox').classList.toggle('hide',$('po').value!=='other');const p=D.pos.find(x=>x.id===$('po').value);if(p&&p.sup){$('sup').value=p.sup;$('newSupBox').classList.add('hide');}};
-$('sup').onchange=()=>$('newSupBox').classList.toggle('hide',$('sup').value!=='new');
+$('sup').onchange=()=>{$('newSupBox').classList.toggle('hide',$('sup').value!=='new');fillHires()};
 $('paid').onchange=()=>$('dueBox').classList.toggle('hide',$('paid').value!=='On account / invoice to pay');
 const norm=s=>String(s||'').toLowerCase().replace(/\\b(ltd|limited|plc|uk|the|builders|merchants?)\\b/g,'').replace(/[^a-z0-9]/g,'');
 function matchSup(name){const n=norm(name);if(!n)return null;let best=null;for(const s of D.sups){for(const c of [s.n,...s.aka]){const m=norm(c);if(!m)continue;if(m===n||m.includes(n)||n.includes(m)){if(!best||m.length>best.l)best={id:s.id,l:m.length};}}}return best&&best.id;}
@@ -242,7 +255,7 @@ if(x.po_number){const pn=String(x.po_number).toLowerCase().replace(/\\s/g,'').re
 aiRead=true;ai.className='ai done';ai.textContent='✓ Details read from the photo (green boxes) – please check them before sending.';}
 catch(e){ai.className='ai fail';ai.textContent=e.message+' You can still fill it in by hand.';}};
 $('f').onsubmit=async e=>{e.preventDefault();$('err').style.display='none';
-const data={name:$('nm').value,centre:centre(),job:$('job').value,ohType:$('oh').value,po:$('po').value==='other'?'':$('po').value,poText:$('po').value==='other'?$('poText').value:'',supplier:$('sup').value==='new'?'':$('sup').value,newSupplier:$('sup').value==='new'?$('newSup').value:'',what:$('what').value,category:$('cat').value,total:$('tot').value,vatAmount:$('vatA').value,date:$('dt').value,invNo:$('inv').value,paid:$('paid').value,due:$('due').value,notes:$('notes').value,aiRead};
+const data={hires:[...document.querySelectorAll('#hires input:checked')].map(i=>i.value),name:$('nm').value,centre:centre(),job:$('job').value,ohType:$('oh').value,po:$('po').value==='other'?'':$('po').value,poText:$('po').value==='other'?$('poText').value:'',supplier:$('sup').value==='new'?'':$('sup').value,newSupplier:$('sup').value==='new'?$('newSup').value:'',what:$('what').value,category:$('cat').value,total:$('tot').value,vatAmount:$('vatA').value,date:$('dt').value,invNo:$('inv').value,paid:$('paid').value,due:$('due').value,notes:$('notes').value,aiRead};
 try{localStorage.setItem('po_nm',data.name);}catch(e){}
 $('go').disabled=true;$('go').textContent='Sending…';
 try{const fd=new FormData();fd.append('data',JSON.stringify(data));for(const f of [...$('files').files].slice(0,5))fd.append('files',await shrink(f));
