@@ -13,7 +13,7 @@
 //   Reply to the digest email, or email yourself with the subject "Digest update", in plain words:
 //     "P1217-03 done"  ·  "Called Kevin re Montegu, no answer, chase tomorrow"  ·  "Hand Constructionline to Thomas"
 //
-// Switched on per person with DIGEST_ITEMS in Cloudflare ("all", or a comma list of emails). Default: Aaron only.
+// Switched on per person with DIGEST_ITEMS in Cloudflare ("all", or a comma list of emails / first names). Default: Aaron and Phil.
 
 export const T_ITEMS = "tblSQf02XVBIhPBus";
 export const F = {
@@ -38,9 +38,11 @@ const SECTION_KEY = Object.fromEntries(SECTIONS.map(([k, v]) => [v, k]));
 const SECTION_NAME = Object.fromEntries(SECTIONS);
 
 export function itemsOn(env, person) {
-  const v = String(env.DIGEST_ITEMS ?? "aaron@completecivils.com").trim().toLowerCase();
+  // DIGEST_ITEMS in Cloudflare: "all", or a comma list of emails / first names. Not set = Aaron and Phil (trial).
+  const v = String(env.DIGEST_ITEMS ?? "Aaron,Phil").trim().toLowerCase();
   if (v === "all") return true;
-  return v.split(",").map((s) => s.trim()).includes(person.email.toLowerCase());
+  const list = v.split(",").map((s) => s.trim());
+  return list.includes(person.email.toLowerCase()) || list.includes(person.name.toLowerCase());
 }
 
 // ------------------------------------------------------------------ small helpers
