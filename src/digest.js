@@ -11,6 +11,8 @@
 //   POST /admin/digest  x-admin-key  {"email":"aaron@…","send":true,"to":"aaron@…"}     -> builds and sends it to "to"
 //   POST /hooks/digest  x-hook-key   {"email":"…"}                                       -> builds and sends (used by the 6am schedule)
 
+import { itemsOn, processUpdates, prioritiseWithItems, renderItems } from "./actions.js";
+
 const DOMAIN = "completecivils.com";
 export const PEOPLE = [
   { name: "Aaron", email: "aaron@completecivils.com", mgmt: true, shared: ["enquiries@completecivils.com", "utilities@completecivils.com", "accounts@completecivils.com"] },
@@ -20,14 +22,14 @@ export const PEOPLE = [
   { name: "Megan", email: "megan@completecivils.com" },
   { name: "Sarah", email: "sarah@completecivils.com" },
 ];
-const SCOPE_READ = "https://www.googleapis.com/auth/gmail.readonly";
+export const SCOPE_READ = "https://www.googleapis.com/auth/gmail.readonly";
 const SCOPE_SEND = "https://www.googleapis.com/auth/gmail.send";
 
 // ------------------------------------------------------------------ Google auth (service account, domain-wide delegation)
 const b64u = (bytes) => { let s = ""; for (const b of bytes) s += String.fromCharCode(b); return btoa(s).replace(/=+$/, "").replace(/\+/g, "-").replace(/\//g, "_"); };
 const b64uStr = (str) => b64u(new TextEncoder().encode(str));
 let SA_KEY = null;
-async function googleToken(env, sub, scope) {
+export async function googleToken(env, sub, scope) {
   if (!env.GOOGLE_SA_KEY) throw new Error("GOOGLE_SA_KEY secret is missing in Cloudflare");
   const sa = JSON.parse(env.GOOGLE_SA_KEY);
   if (!SA_KEY) {
@@ -81,15 +83,15 @@ async function readMailbox(env, mailbox) {
   const meta = "format=metadata&metadataHeaders=From&metadataHeaders=To&metadataHeaders=Subject&metadataHeaders=Date";
   // Look at each whole conversation: if someone at CCE has already replied (the last message is ours), it's handled and left out.
   const tids = [...new Set((recent.messages || []).map((m) => m.threadId))].slice(0, 40);
-  const msgs = [];
+  const msgs = [], handledThreads = [];
   let handled = 0;
   for (const t of await gmailBatch(token, tids.map((id) => `/gmail/v1/users/me/threads/${id}?${meta}`))) {
     const ms = t.messages || [];
     const last = ms[ms.length - 1];
-    if (!last || /^Your day –/.test(hdr(ms[0], "Subject"))) continue;
-    if (ours(hdr(last, "From")) && ms.some((m) => !ours(hdr(m, "From")))) { handled++; continue; }
+    if (!last || /^(Re: )?(Your day –|Digest update)/i.test(hdr(ms[0], "Subject"))) continue;
+    if (ours(hdr(last, "From")) && ms.some((m) => !ours(hdr(m, "From")))) { handled++; handledThreads.push(t.id); continue; }
     msgs.push({
-      mailbox, from: hdr(last, "From"), to: hdr(last, "To"), subject: hdr(ms[0], "Subject"), date: hdr(last, "Date"),
+      threadId: t.id, mailbox, from: hdr(last, "From"), to: hdr(last, "To"), subject: hdr(ms[0], "Subject"), date: hdr(last, "Date"),
       snippet: (last.snippet || "").replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, "&").slice(0, 300),
       unread: (last.labelIds || []).includes("UNREAD"), important: (last.labelIds || []).includes("IMPORTANT"), messagesInThread: ms.length,
     });
@@ -104,9 +106,9 @@ async function readMailbox(env, mailbox) {
     if (!last || !ours(hdr(last, "From"))) continue;
     const to = hdr(last, "To");
     if (!to || to.split(",").every((x) => ours(x))) continue; // internal only
-    waiting.push({ mailbox, to, subject: hdr(ms[0], "Subject"), lastSent: hdr(last, "Date"), snippet: (last.snippet || "").slice(0, 200) });
+    waiting.push({ threadId: t.id, mailbox, to, subject: hdr(ms[0], "Subject"), lastSent: hdr(last, "Date"), snippet: (last.snippet || "").slice(0, 200) });
   }
-  return { msgs, waiting, handled };
+  return { msgs, waiting, handled, handledThreads };
 }
 
 // ------------------------------------------------------------------ What's new in Airtable / SharePoint (last 24h)
@@ -280,7 +282,7 @@ function calHtml(cal) {
     <p style="margin:0 0 6px;font-size:12px;color:#888;text-transform:uppercase;letter-spacing:.04em">Today</p>${todayH}
     <p style="margin:14px 0 0;font-size:12px;color:#888;text-transform:uppercase;letter-spacing:.04em">Rest of the week</p>${weekH}`;
 }
-function render(person, pr, wn, errors, cal) {
+function render(person, pr, wn, errors, cal, itemsH = null) {
   const day = new Date().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "Europe/London" });
   const sec = (title, colour, items) => !items?.length ? "" : `
     <h2 style="margin:22px 0 8px;font-size:16px;color:${colour};border-bottom:2px solid ${colour};padding-bottom:4px">${title} <span style="color:#666;font-weight:normal">(${items.length})</span></h2>
@@ -294,13 +296,14 @@ function render(person, pr, wn, errors, cal) {
     <h1 style="margin:4px 0 6px;font-size:22px">Morning ${esc(person.name)}</h1>
     <p style="margin:0 0 6px;color:#333">${esc(pr.summary || "")}</p>
     ${calHtml(cal)}
-    ${sec("Urgent", "#b42318", pr.urgent)}
+    ${itemsH ? itemsH.sections + itemsH.extra : `${sec("Urgent", "#b42318", pr.urgent)}
     ${sec("Today", "#c4580a", pr.today)}
     ${sec("This week", "#1d4ed8", pr.this_week)}
     ${sec("Waiting on others", "#6b21a8", pr.waiting_on_others)}
-    ${sec("Worth knowing", "#475467", pr.fyi)}
+    ${sec("Worth knowing", "#475467", pr.fyi)}`}
     <h2 style="margin:26px 0 8px;font-size:16px;color:#067647;border-bottom:2px solid #067647;padding-bottom:4px">New in Airtable &amp; SharePoint (last 24 hours)</h2>
     ${news || `<p style="color:#666">Nothing new.</p>`}
+    ${itemsH ? itemsH.how : ""}
     ${errors.length ? `<p style="margin-top:20px;color:#b42318;font-size:12px">Couldn't read: ${esc(errors.join(" · "))}</p>` : ""}
     <p style="margin-top:28px;color:#999;font-size:11px">Sent automatically by the CCE job system. It reads your email to write this but never replies, sends or deletes anything else.</p>
   </div></body></html>`;
@@ -311,16 +314,28 @@ export async function buildDigest(env, D, email) {
   const person = PEOPLE.find((p) => p.email.toLowerCase() === String(email || "").toLowerCase());
   if (!person) throw new Error(`Not a digest recipient: ${email}`);
   const boxes = [person.email, ...(person.shared || [])];
-  const mail = [], waiting = [], errors = [];
+  const mail = [], waiting = [], errors = [], handledThreads = new Set();
   let handled = 0;
+  const useItems = itemsOn(env, person);
+  let unplaced = [];
+  if (useItems) {
+    // apply anything they emailed themselves first ("Digest update" / replies to yesterday's digest)
+    try { unplaced = (await processUpdates(env, D, person, G)).unplaced; } catch (e) { errors.push(`your updates (${String(e.message || e).slice(0, 120)})`); }
+  }
   for (const b of boxes) {
-    try { const r = await readMailbox(env, b); mail.push(...r.msgs); waiting.push(...r.waiting); handled += r.handled; }
+    try { const r = await readMailbox(env, b); mail.push(...r.msgs); waiting.push(...r.waiting); handled += r.handled; r.handledThreads.forEach((x) => handledThreads.add(x)); }
     catch (e) { errors.push(`${b} (${String(e.message || e).slice(0, 120)})`); }
   }
   const wn = await whatsNew(D.at, env, person);
   let cal = null;
   // Calendar section is switched off while the calendar is being finished. Set DIGEST_CALENDAR=1 in Cloudflare to turn it back on.
   if (env.DIGEST_CALENDAR === "1") try { cal = await calendarFor(D.at, env, person, wn.jobs); } catch (e) { errors.push(`calendar (${String(e.message || e).slice(0, 120)})`); }
+  if (useItems) {
+    const r = await prioritiseWithItems(env, D, person, mail, waiting, wn.activeJobs, handledThreads);
+    r.unplaced = unplaced;
+    const pr = { summary: r.summary };
+    return { person, html: render(person, pr, wn, errors, cal, renderItems(person, r)), pr, items: r.items.map(({ token, ...i }) => i), closedToday: r.closedToday, unplaced, calendar: cal, whatsNew: wn.out, emailsRead: mail.length, alreadyReplied: handled, waitingThreads: waiting.length, errors };
+  }
   const pr = await prioritise(env, person, mail, waiting, wn.activeJobs);
   return { person, html: render(person, pr, wn, errors, cal), pr, calendar: cal, whatsNew: wn.out, emailsRead: mail.length, alreadyReplied: handled, waitingThreads: waiting.length, errors };
 }
@@ -375,6 +390,14 @@ export async function runDailyDigests(env, D) {
   if (env.DIGEST_OFF === "1") return;
   const hour = Number(new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", hour: "numeric", hour12: false }).format(new Date()));
   if (hour !== 6) return;
+  // first apply everyone's emailed updates (so a hand-over from Phil is in Thomas's digest), one request each
+  for (const p of PEOPLE.filter((x) => itemsOn(env, x))) {
+    try {
+      const req = new Request("https://internal/hooks/digest-updates", { method: "POST", headers: { "x-hook-key": env.FOLDER_HOOK_KEY, "content-type": "application/json" }, body: JSON.stringify({ email: p.email }) });
+      const r = env.SELF ? await env.SELF.fetch(req) : await handleDigestUpdatesHook(req, env, D);
+      console.log("digest updates", p.email, r.status);
+    } catch (e) { console.error("digest updates failed", p.email, e); }
+  }
   await Promise.all(PEOPLE.map(async (p) => {
     // each person runs as its own request (own Cloudflare limits) through the SELF service binding
     const req = new Request("https://internal/hooks/digest", { method: "POST", headers: { "x-hook-key": env.FOLDER_HOOK_KEY, "content-type": "application/json" }, body: JSON.stringify({ email: p.email }) });
@@ -382,3 +405,17 @@ export async function runDailyDigests(env, D) {
     console.log("digest", p.email, r.status);
   }));
 }
+
+// applies one person's emailed updates (called by the 6am run before the digests are built)
+export async function handleDigestUpdatesHook(request, env, D) {
+  const { json } = D;
+  if (request.method !== "POST") return json({ error: "Method not allowed" }, 405);
+  if (!env.FOLDER_HOOK_KEY || request.headers.get("x-hook-key") !== env.FOLDER_HOOK_KEY) return json({ error: "Not authorised" }, 403);
+  const b = await request.json().catch(() => ({}));
+  const person = PEOPLE.find((p) => p.email.toLowerCase() === String(b.email || "").toLowerCase());
+  if (!person) return json({ ok: false, error: "Not a digest recipient" }, 400);
+  try { const r = await processUpdates(env, D, person, G); return json({ ok: true, ...r }); }
+  catch (e) { console.error("digest updates failed", b.email, e); return json({ ok: false, error: String(e.message || e) }, 500); }
+}
+// helpers handed to actions.js (avoids a circular import)
+export const G = { googleToken, SCOPE_READ, sendMail, PEOPLE };
