@@ -22,7 +22,7 @@ const P = { no: "fldnRazlP72FUZVTo", status: "fldoJQi5oECwgVCC5", job: "fldKVkWa
   centre: "fldofRzUpWK0Efr9Y", billed: "fldTmSKCUOu8rL4iL", what: "fldhjIXBbKT93fhFB", supName: "fldyX63m1iCv5xkIt" };
 const PAID = { "Company card": ["Company card", "Paid", "Card spend"], "My own money (claim back)": ["Personal card (reclaim)", "Unpaid", "Receipt"],
   "Cash": ["Cash", "Paid", "Cash"], "On account / invoice to pay": ["Account", "Unpaid", "Supplier invoice"] };
-const EXP_JOB_STATUSES = new Set([...PO_JOB_STATUSES, "Completed"]);
+const EXP_JOB_STATUSES = new Set(["Live"]);   // only Live jobs in the job dropdown (no quoted or completed jobs)
 const OPEN_PO = new Set(["Issued", "Part invoiced"]);
 const nm = (v) => (v && typeof v === "object" ? v.name : v) || "";
 const today = () => new Date().toLocaleDateString("en-CA", { timeZone: "Europe/London" });
