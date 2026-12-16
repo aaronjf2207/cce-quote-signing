@@ -23,6 +23,7 @@ import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 import { handleInfo, T_JOBS } from "./info.js";
 import { handleJobFolders, handleRestructure } from "./folders.js";
 import { handleEnquiry } from "./enquiry.js";
+import { handleTimesheet, ensureTokens, handleTimesheetMailHook } from "./timesheet.js";
 import { runOverspendCheck, runSupplierWeekly, weeklyDue, handleSupplierWeeklyAdmin } from "./alerts.js";
 import { handleRfi, handleRfiManual } from "./rfi.js";
 import { handleDaciLoa } from "./loa.js";
@@ -136,6 +137,11 @@ function quoteState(q) {
   return "open";
 }
 
+// timesheet emails run as their own requests (own Cloudflare limits), in chunks
+const tsMail = (env, kind) => env.SELF && env.FOLDER_HOOK_KEY ? env.SELF.fetch(new Request("https://internal/hooks/timesheet-mail", { method: "POST",
+  headers: { "x-hook-key": env.FOLDER_HOOK_KEY, "content-type": "application/json" }, body: JSON.stringify({ kind, start: 0 }) }))
+  .then(async (r) => console.log("timesheet mail", kind, r.status, await r.text())).catch((e) => console.error("timesheet mail failed", e)) : Promise.resolve();
+
 // ------------------------------------------------------------------ routes
 export default {
   // every 10 minutes: file new attachments into the jobs' SharePoint folders (see filing.js)
@@ -148,10 +154,11 @@ export default {
     // money alerts (internal): PO overspend every 10 min; supplier statement Monday 7am London
     ctx.waitUntil(runOverspendCheck(env, { at, json }).then((r) => r.alerted && console.log("overspend", JSON.stringify(r))).catch((e) => console.error("overspend check failed", e)));
     if (weeklyDue()) ctx.waitUntil(runSupplierWeekly(env, { at, json }).then((r) => console.log("supplier-weekly", JSON.stringify(r))).catch((e) => console.error("supplier weekly failed", e)));
-    // one-off preview of the weekly statement to Aaron only, 15 Dec 2026 15:30 London (expires by itself)
-    { const n = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", dateStyle: "short", timeStyle: "short" }).format(new Date());
-      if (n.startsWith("15/12/2026, 15:3")) ctx.waitUntil(runSupplierWeekly(env, { at, json }, ["aaron@completecivils.com"]).then((r) => console.log("supplier-weekly preview", JSON.stringify(r))).catch((e) => console.error("supplier weekly preview failed", e))); }
-    // job folders follow the job: QUOTES / LIVE JOBS / COMPLETED / Archive (own request, own Cloudflare limits)
+    // timesheets: links for new staff; Sunday 3pm the week's link to everyone; Monday 12pm chase last week
+    ctx.waitUntil(ensureTokens(env, { at, json }).catch((e) => console.error("timesheet tokens failed", e)));
+    { const n = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", weekday: "short", hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date());
+      if (env.TIMESHEET_MAIL_OFF !== "1" && /^Sun 15:0/.test(n)) ctx.waitUntil(tsMail(env, "sunday"));
+      if (env.TIMESHEET_MAIL_OFF !== "1" && /^Mon 12:0/.test(n)) ctx.waitUntil(tsMail(env, "monday")); }
     if (STAGE_FOLDERS_LIVE && env.STAGE_FOLDERS_OFF !== "1" && env.SELF && env.FOLDER_HOOK_KEY) ctx.waitUntil(env.SELF.fetch(new Request("https://internal/hooks/job-stages", { method: "POST", headers: { "x-hook-key": env.FOLDER_HOOK_KEY, "content-type": "application/json" }, body: "{}" })).then(async (r) => console.log("job-stages", r.status, (await r.text()).slice(0, 500))).catch((e) => console.error("job-stages failed", e)));
     if (env.FILE_SYNC_OFF === "1") return;
     ctx.waitUntil(runFileSync(env, { at, json }, { max: 4 }).then((r) => console.log("file-sync", JSON.stringify({ filed: r.filed.length, dup: r.duplicates.length, exc: r.exceptions.length, remaining: r.remaining }))).catch((e) => console.error("file-sync failed", e)));
@@ -178,6 +185,8 @@ export default {
       if (url.pathname === "/hooks/glenigan-docs") return await handleGleniganDocs(request, env, ctx, { at, upload, json, esc, first, clean, ukNow, OFFICE_EMAIL, OFFICE_PHONE, LOGO: INV_LOGO });
       if (url.pathname === "/hooks/digest") return await handleDigestHook(request, env, { at, json });
       if (url.pathname === "/admin/job-folders") return await handleRestructure(request, env, { at, json });
+      if (url.pathname === "/hooks/timesheet-mail") return await handleTimesheetMailHook(request, env, ctx, { at, json });
+      if (url.pathname.startsWith("/t/")) return await handleTimesheet(request, env, ctx, url, { at, upload, json, page });
       if (url.pathname.startsWith("/enquiry/")) return await handleEnquiry(request, env, ctx, url, { at, upload, page, notice, json, esc, first, clean, ukNow, OFFICE_EMAIL, OFFICE_PHONE, LOGO: INV_LOGO });
       if (url.pathname === "/admin/attach") {
         // Admin: attach a file to any record's attachment field. POST raw bytes,
