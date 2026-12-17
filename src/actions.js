@@ -330,9 +330,13 @@ Reply with JSON only: {"summary":"one sentence overview of the day","new":[{"sec
     from: r.fields[F.from] || "", mailbox: r.fields[F.mailbox] || "", section: SECTION_KEY[sel(r.fields[F.section])] || "today",
     token: r.fields[F.token], raised: r.fields[F.raised] || today, handedFrom: r.fields[F.handedFrom] || "", isNew: created.includes(r),
   }));
-  // give old rows that never had a token one now
-  const noTok = items.filter((i) => !i.token);
-  if (noTok.length) { for (const i of noTok) i.token = newToken(); await patchMany(at, env, T_ITEMS, noTok.map((i) => ({ id: i.rid, fields: { [F.token]: i.token } }))); }
+  // rows added on the My to-dos page (or by hand) get their link code and item id now
+  const fix = items.filter((i) => !i.token || !i.id);
+  if (fix.length) {
+    const next = fix.some((i) => !i.id) ? await idMaker(at, env, person) : null;
+    for (const i of fix) { if (!i.token) i.token = newToken(); if (!i.id) i.id = next(); }
+    await patchMany(at, env, T_ITEMS, fix.map((i) => ({ id: i.rid, fields: { [F.token]: i.token, [F.id]: i.id } })));
+  }
   return { summary: ai.summary || "", items, closedToday, hidden: (ai.hidden || []).filter(Boolean).map(String) };
 }
 
