@@ -67,7 +67,6 @@ export function chaserEmail(f, stage) {
   const name = firstName(f[J.contact]);
   const hi = `Good morning${name ? ` ${esc(name)}` : ""},`;
   const proj = esc(projectPhrase(f)), svc = esc(servicesPhrase(f));
-  const link = `${BASE}/info/${f[J.token]}`;
   const glenigan = sel(f[J.source]) === "Glenigan";
   const thanks = glenigan
     ? `Thank you again for letting us know you were interested in our ${svc} for ${proj}.`
@@ -81,7 +80,7 @@ export function chaserEmail(f, stage) {
 ${P("I'm following up on the enquiry form we sent you, as we haven't received it back yet. I know these forms can look like a lot, and at this stage you may not have all the details to hand. Please don't worry about completing every section. Whatever you can share now will help us start working on an accurate quote, and we can fill in any gaps together later.")}
 ${P("To make it as easy as possible, please choose whichever option suits you best:")}
 <ul style="margin:0 0 12px;padding-left:20px">
-<li style="margin-bottom:6px"><b>Complete the form:</b> I've attached it again here. Just fill in what you can and click <b>Send to Complete Civil Engineering</b>, which will email it back to me. <a href="${link}">${link}</a></li>
+<li style="margin-bottom:6px"><b>Complete the form:</b> I've attached it again to this email. Just open the attached PDF, fill in what you can and click <b>Send to Complete Civil Engineering</b>, which will email it back to me.</li>
 <li style="margin-bottom:6px"><b>Send what you already have:</b> drawings, a site layout, expected power requirements or a rough programme are all helpful, in any format.</li>
 <li style="margin-bottom:6px"><b>Have a quick call:</b> if you'd rather talk it through, let me know a time that suits you and I'll give you a call.</li>
 <li style="margin-bottom:6px"><b>Meet on site:</b> once we have a little more information, I'm happy to arrange a site visit at a time that works for you.</li>
@@ -93,7 +92,7 @@ ${P("Just reply to this email with your preference and I'll take it from there."
     subject: `Following up – ${String(f[J.site] || f[J.ref] || "").trim()}`,
     html: `<div style="${style}">${P(hi)}
 ${P(`I hope you're well. I just wanted to check in once more about ${proj}. We'd still be glad to help with your ${svc}, and we haven't yet received the enquiry form back.`)}
-${P(`If it's easier, simply reply with whatever you have (drawings, a site layout or rough power requirements) or let me know a good time for a quick call, and I'll take it from there. I've attached the form again, and you can also fill it in online here: <a href="${link}">${link}</a>`)}
+${P(`If it's easier, simply reply with whatever you have (drawings, a site layout or rough power requirements) or let me know a good time for a quick call, and I'll take it from there. I've attached the form to this email again, so you can fill in whatever you have from there.`)}
 ${P("If the project has moved on or the timing isn't right, just let me know and I won't keep chasing.")}${SIG}</div>`,
   };
 }
