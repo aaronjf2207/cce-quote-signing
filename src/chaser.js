@@ -9,7 +9,10 @@
 // emailed Phil / enquiries@ since the form went out (someone is already talking to them).
 // Each email attaches the branded information request PDF (/info/<token>/letter) and links the form.
 //
-// SWITCHED OFF until approved: only sends when CHASERS_ON is "1" (Cloudflare variable) – see CHASERS_DEFAULT.
+// Nothing is sent without approval: at 08:00 on weekdays Phil (and the 'Info form chase alert' addresses) get an email
+// listing today's chasers with a Review and send button → /chasers/approve page (signed, valid that day only) where
+// they untick anyone to skip, or stop a job for good, and press Send.
+// The 8am email only goes out when CHASERS_ON is "1" (Cloudflare variable) – see CHASERS_DEFAULT.
 // GET/POST /admin/chaser-preview shows exactly what would go out (admin key typed in the page), sends nothing.
 
 import { googleToken, SCOPE_READ, PEOPLE } from "./digest.js";
@@ -25,6 +28,7 @@ const J = {
 };
 const BASE = "https://quote-signing.completecivils.workers.dev";
 const SHARED = "enquiries" + "@completecivils.com";
+const BCC = [SHARED, "aaron" + "@completecivils.com"].join(", ");
 const DAY = 86400000;
 const FIRST_AFTER = 3, SECOND_AFTER = 7, STILL_NOTHING_AFTER = 5;
 
@@ -179,27 +183,28 @@ async function settingEmails(at, env, key) {
   return String(d.records[0]?.fields?.fldgHqhlSYjGcS02h || "").split(/[,;\s]+/).filter((x) => x.includes("@"));
 }
 
-export async function runChasers(env, D, { force = false } = {}) {
-  if (!chasersOn(env) && !force) return { ok: true, skipped: "CHASERS_ON is not 1 – nothing sent" };
+// Sends the chasers that were approved (ids), only if each is still due right now.
+export async function runChasers(env, D, { approved = [], stop = [], by = "" } = {}) {
   const { at } = D;
+  for (const id of stop) await at(env, `${T_JOBS}/${id}`, { method: "PATCH", body: JSON.stringify({ fields: { [J.off]: true } }) }).catch(() => {});
   const plan = await buildPlan(env, D);
+  const ok = new Set(approved);
   const sent = [], failed = [];
-  for (const e of plan.filter((x) => x.stage).slice(0, 25)) {
+  for (const e of plan.filter((x) => x.stage && ok.has(x.id) && !stop.includes(x.id)).slice(0, 30)) {
     try {
       const m = chaserEmail(e.f, e.stage);
       const pdf = await requestPdf(env, e.f[J.token]);
-      await sendWithPdf(env, phil().email, "Phil D'Souza", e.email, SHARED, m.subject, m.html, pdf, `${e.ref} - Information request.pdf`);
+      await sendWithPdf(env, phil().email, "Phil D'Souza", e.email, BCC, m.subject, m.html, pdf, `${e.ref} - Information request.pdf`);
       const when = new Date().toISOString();
-      const note = `${ukDate(Date.now())}: automatic chaser ${e.stage} emailed to ${e.contact || e.email} from Phil`;
+      const note = `${ukDate(Date.now())}: chaser ${e.stage} emailed to ${e.contact || e.email} from Phil${by ? ` (approved by ${by})` : ""}`;
       await at(env, `${T_JOBS}/${e.id}`, { method: "PATCH", body: JSON.stringify({ fields: { [e.stage === 1 ? J.c1 : J.c2]: when, [J.notes]: [String(e.f[J.notes] || "").trim(), note].filter(Boolean).join("\n") } }) });
       sent.push(e);
     } catch (err) { failed.push({ ...e, error: String(err.message || err) }); }
   }
   // daily summary to the team (replaces the per-job 'Chase info form' alerts)
   const now = Date.now();
-  const after2 = await listAfterSecond(at, env, now);
-  const replied = plan.filter((x) => x.repliedAt);
-  if (sent.length || failed.length || after2.length || replied.length) {
+  const after2 = [], replied = [];
+  if (sent.length || failed.length) {
     const to = await settingEmails(at, env, "Info form chase alert");
     if (to.length) {
       const li = (x, extra) => `<li><b>${esc(x.ref)}</b> ${esc(x.site)} – ${esc(x.contact || x.email)}${x.company ? `, ${esc(x.company)}` : ""}${extra ? ` <span style="color:#666">(${esc(extra)})</span>` : ""}</li>`;
@@ -211,10 +216,10 @@ ${sec("Client has emailed us – not chased, check where it's at", replied, (x) 
 ${sec("No reply after both chasers – worth a phone call", after2, (x) => li(x, `2nd chaser ${x.when}`))}
 ${sec("Couldn't send", failed, (x) => li(x, x.error))}
 <p style="color:#888;font-size:12px">To stop chasers on a job, tick Auto Chase Off on it in Airtable.</p></div>`;
-      for (const addr of to) await sendWithPdf(env, SHARED, "CCE Job System", addr, "", `Form chasers: ${sent.length} sent today${after2.length ? `, ${after2.length} need a call` : ""}`, html, null, "").catch((e2) => console.error("chaser summary failed", e2));
+      for (const addr of to) await sendWithPdf(env, SHARED, "CCE Job System", addr, "", `Form chasers sent: ${sent.length}${failed.length ? `, ${failed.length} failed` : ""}${by ? ` (approved by ${by})` : ""}`, html, null, "").catch((e2) => console.error("chaser summary failed", e2));
     }
   }
-  return { ok: true, sent: sent.map((x) => `${x.ref} (${x.stage})`), failed: failed.map((x) => `${x.ref}: ${x.error}`), replied: replied.map((x) => x.ref), needCall: after2.map((x) => x.ref) };
+  return { ok: true, sent, failed };
 }
 async function listAfterSecond(at, env, now) {
   const f = `AND(OR({Info Form Status}='Sent',{Info Form Status}='Started'),OR({Status}='Enquiry',{Status}='Quoting'),{Chaser 2 Sent}!='',NOT({Auto Chase Off}))`;
@@ -223,12 +228,75 @@ async function listAfterSecond(at, env, now) {
     .map((r) => ({ ref: r.fields[J.ref], site: r.fields[J.site] || "", contact: r.fields[J.contact] || "", email: r.fields[J.email], company: r.fields[J.company] || "", when: ukDate(Date.parse(r.fields[J.c2])) }));
 }
 
-// ------------------------------------------------------------------ hook + preview page
+// ------------------------------------------------------------------ approval: 8am email + approve page
+const todayLon = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/London", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+async function sign(env, text) {
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(env.FOLDER_HOOK_KEY || "x"), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const mac = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode("chasers:" + text)));
+  return btoa(String.fromCharCode(...mac)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "").slice(0, 32);
+}
+const approveUrl = async (env, day) => `${BASE}/chasers/approve?d=${day}&s=${await sign(env, day)}`;
+
+// 08:00 weekdays: email Phil + the alert list what's due today, with the Review and send button. Sends no client email.
+export async function morningApprovalEmail(env, D) {
+  if (!chasersOn(env)) return { ok: true, skipped: "CHASERS_ON is not 1" };
+  const { at } = D;
+  const plan = await buildPlan(env, D);
+  const due = plan.filter((x) => x.stage), replied = plan.filter((x) => x.repliedAt);
+  const after2 = await listAfterSecond(at, env, Date.now());
+  if (!due.length && !replied.length && !after2.length) return { ok: true, nothing: true };
+  const li = (x, extra) => `<li style="margin:4px 0"><b>${esc(x.ref)}</b> ${esc(x.site)} – ${esc(x.contact || x.email)}${x.company ? `, ${esc(x.company)}` : ""}${extra ? ` <span style="color:#666">(${esc(extra)})</span>` : ""}</li>`;
+  const sec = (t, arr, fn) => arr.length ? `<h3 style="margin:18px 0 6px;font-size:15px">${t} (${arr.length})</h3><ul style="margin:0;padding-left:18px">${arr.map(fn).join("")}</ul>` : "";
+  const url = await approveUrl(env, todayLon());
+  const html = `<div style="font-family:Arial,sans-serif;font-size:14px;max-width:640px;color:#222">
+<p>Morning – ${due.length ? `<b>${due.length}</b> client${due.length === 1 ? " is" : "s are"} due a form chaser today. Nothing goes out until it's approved.` : "no chasers due today."}</p>
+${due.length ? `<p><a href="${url}" style="display:inline-block;background:#E87600;color:#fff;padding:11px 18px;border-radius:8px;font-weight:bold;text-decoration:none">Review and send</a></p>` : ""}
+${sec("Due a chaser today", due, (x) => li(x, x.stage === 1 ? "1st chaser" : "2nd chaser"))}
+${sec("Client has emailed us – not chased, check where it's at", replied, (x) => li(x, x.reason))}
+${sec("No reply after both chasers – worth a phone call", after2, (x) => li(x, `2nd chaser ${x.when}`))}
+<p style="color:#888;font-size:12px">Sent from Phil's email, BCC enquiries@ and aaron@, with the information request PDF attached. If nobody approves today, nobody is chased and they'll show again tomorrow.</p></div>`;
+  const to = [...new Set([phil().email, ...(await settingEmails(at, env, "Info form chase alert"))])];
+  for (const addr of to) await sendWithPdf(env, SHARED, "CCE Job System", addr, "", due.length ? `Form chasers to approve: ${due.length} today` : "Form chasers: nothing due today", html, null, "");
+  return { ok: true, due: due.length, emailed: to.length };
+}
 export async function handleChaserHook(request, env, D) {
   if (request.method !== "POST") return D.json({ error: "Method not allowed" }, 405);
   if (!env.FOLDER_HOOK_KEY || request.headers.get("x-hook-key") !== env.FOLDER_HOOK_KEY) return D.json({ error: "Not authorised" }, 403);
-  try { return D.json(await runChasers(env, D)); } catch (e) { console.error("chasers failed", e); return D.json({ ok: false, error: String(e.message || e) }, 500); }
+  try { return D.json(await morningApprovalEmail(env, D)); } catch (e) { console.error("chaser morning email failed", e); return D.json({ ok: false, error: String(e.message || e) }, 500); }
 }
+
+// /chasers/approve?d=YYYY-MM-DD&s=… – today's list with tick boxes; POST sends the ticked ones
+export async function handleChaserApprove(request, env, D, url) {
+  const html = (body, status = 200) => new Response(`<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Form chasers</title>
+<body style="font-family:Arial,sans-serif;max-width:720px;margin:24px auto;padding:0 16px;color:#1d2b24;background:#f4f6f5">${body}</body>`, { status, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "referrer-policy": "no-referrer" } });
+  const day = url.searchParams.get("d") || "", s = url.searchParams.get("s") || "";
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || s !== (await sign(env, day))) return html("<h2>Link not recognised</h2>", 403);
+  if (day !== todayLon()) return html("<h2>This link has expired</h2><p>It was for " + esc(day) + ". Use the button in today's email.</p>", 410);
+  if (request.method === "POST") {
+    const form = await request.formData();
+    const approved = form.getAll("send").map(String), stop = form.getAll("stop").map(String);
+    const by = String(form.get("by") || "").slice(0, 40);
+    if (!approved.length && !stop.length) return html(`<h2>Nothing ticked</h2><p><a href="${esc(url.pathname + url.search)}">Back</a></p>`);
+    const r = await runChasers(env, D, { approved, stop, by });
+    return html(`<h2 style="color:#067647">Done</h2><p><b>${r.sent.length}</b> chaser${r.sent.length === 1 ? "" : "s"} sent from Phil's email.${stop.length ? ` ${stop.length} job${stop.length === 1 ? "" : "s"} won't be chased again.` : ""}</p>
+${r.sent.length ? `<ul>${r.sent.map((x) => `<li>${esc(x.ref)} – ${esc(x.contact || x.email)} (${x.stage === 1 ? "1st" : "2nd"})</li>`).join("")}</ul>` : ""}
+${r.failed.length ? `<p style="color:#b42318"><b>Couldn't send:</b></p><ul>${r.failed.map((x) => `<li>${esc(x.ref)}: ${esc(x.error)}</li>`).join("")}</ul>` : ""}`);
+  }
+  const plan = await buildPlan(env, D);
+  const due = plan.filter((x) => x.stage);
+  if (!due.length) return html("<h2>Nothing due today</h2><p>Either they've all been sent already or nobody's due.</p>");
+  const row = (x) => { const m = chaserEmail(x.f, x.stage); return `<div style="background:#fff;border:1px solid #d6ded9;border-radius:10px;padding:12px 14px;margin:10px 0">
+<label style="display:flex;gap:10px;align-items:flex-start;font-size:15px"><input type="checkbox" name="send" value="${esc(x.id)}" checked style="width:20px;height:20px;margin-top:2px;accent-color:#E87600">
+<span><b>${esc(x.ref)}</b> ${esc(x.site)}<br><span style="color:#46584f">${esc(x.contact)}${x.company ? `, ${esc(x.company)}` : ""} · ${esc(x.email)} · ${x.stage === 1 ? "1st chaser" : "2nd chaser"}</span></span></label>
+<details style="margin:8px 0 0 30px"><summary style="cursor:pointer;color:#1d4ed8;font-size:13px">See the email</summary><div style="border-top:1px solid #eee;margin-top:8px;padding-top:8px"><div style="font-weight:bold;margin-bottom:8px">${esc(m.subject)}</div>${m.html}</div></details>
+<label style="display:flex;gap:8px;align-items:center;margin:8px 0 0 30px;font-size:13px;color:#b42318"><input type="checkbox" name="stop" value="${esc(x.id)}"> Stop chasing this job (won't be chased again)</label></div>`; };
+  return html(`<h2 style="margin-bottom:4px">Form chasers – ${new Date().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "Europe/London" })}</h2>
+<p style="color:#46584f;margin-top:0">Untick anyone you don't want chased today. Each one is sent from Phil's email with the PDF attached (BCC enquiries@ and aaron@).</p>
+<form method="post">${due.map(row).join("")}
+<p><label style="font-size:14px">Your name <input name="by" style="padding:8px;border:1px solid #B9C7C0;border-radius:6px"></label></p>
+<button style="background:#E87600;color:#fff;border:0;border-radius:8px;padding:13px 22px;font-size:16px;font-weight:bold">Send ticked chasers</button></form>`);
+}
+
 export async function handleChaserPreview(request, env, D) {
   const html = (body) => new Response(`<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Chaser preview</title><body style="font-family:Arial,sans-serif;max-width:760px;margin:30px auto;padding:0 16px;color:#222">${body}</body>`, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "referrer-policy": "no-referrer" } });
   if (request.method === "GET") return html(`<h2>Form chaser preview</h2><p>Shows what would be sent today. Nothing is sent.</p><form method="post"><p><label>Admin key<br><input type="password" name="key" style="width:100%;padding:10px;font-size:16px"></label></p><p><button style="background:#E87600;color:#fff;border:0;border-radius:8px;padding:12px 20px;font-size:16px;font-weight:bold">Show preview</button></p></form>`);
