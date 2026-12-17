@@ -149,28 +149,6 @@ const tsMail = (env, kind) => env.SELF && env.FOLDER_HOOK_KEY ? env.SELF.fetch(n
   .then(async (r) => console.log("timesheet mail", kind, r.status, await r.text())).catch((e) => console.error("timesheet mail failed", e)) : Promise.resolve();
 
 
-// One-off (17 Dec 2026): copy the to-dos from the old Quoting Register tables into the CCE Digest base.
-// Only runs on that day, and only while the new to-dos table is still empty.
-const MIGRATE_MAP = {"fldsJ4sh3skdUJCAM": "fldZSPSnajG6IIdbg", "fldfnkmLMMUjjMpge": "fldUg0eru9xXmnZrF", "fldeJdli8spkFCP9k": "flda5yAK4eU6dclrs", "fldsDDpNFdCNzVUzv": "fldLLmyS5Cy28wzjc", "fld94FgelryTmqKra": "fldSrVW905UkcJbS6", "fldfvivvWiMGMprdD": "fld7mqg5CeFIZH5OK", "fldwjnbmr5ok0KMJ4": "flddzaPXL5zaAgGhG", "fld1aWUhQDTMj7sYZ": "fldObuePi9oR0Yr7T", "fldNEicShuZnjwiZu": "fld9ymEgzlWyrLOch", "fldqGO0VQRaQhO9UF": "fldlxz9vL6QYXVjJO", "fldZVR9uWB5EcVf1k": "fldVpHXfi4FL9FhgM", "fldWQG9Iv7fUTxAws": "fldCTnDJBkBE3PC7A", "fldNqcJc4q7IZXf6w": "fldmvoqzCoJ3TcSYd", "flduhQF2ec9FMtyQ7": "fldrDorQPxS4zdgZa", "fldhCZuI3owjvfZRt": "fldcdRSWHBb0Ec2wW", "fldk5m5RwxwKlbVLL": "fldzUhnBu55xX0Ji1", "fldJnW5SjlRLJWY0K": "fld7dGjmQs0pUViKW", "fldVOMbpwsn5nbHr0": "fldBlhH9P0enpi5Wv", "fldhJD9q9b3dJqhh6": "fldVgCUDU8dyL9nYv", "fldtAdtsJ8zP1BCnx": "fldm0fcb4qGTN6HpK", "fld8SMtlDovuZWrps": "fldaPjh9NhwJLWRLL", "fld3eWmMusajQvkAb": "fldd11GFBKaPe331x", "fldJpGimSAUv3Rk8j": "fldwgvjrd4X73eGXu", "fldsr19az9NfSb2uM": "fldNpNPQ1a4Ujau7N", "flddaQI008n4z2SiY": "fldMebCiOMx3tPpBW", "fldKYsfUoFBIGxjwE": "fldtZtRiqocsNnHss", "fldJ1pkKZfm2pWSyL": "fldTyAhQByhEYx2Dy", "fld8L8gAeicVKrTQr": "fldTFPKYUWForqEVs", "fldzRGehC9xFmszU3": "fldy9ve2NtiJWqOfl", "fldvK54OvfJqN7xlE": "fldgvzDEKMxl9pfZu", "fldtO213sJLt41Hi6": "fldRyJaXUolCAsvJM", "fldHJNSl9GLdR7e1a": "fldwlaYKFTbKodxdB"};
-async function migrateDigestOnce(env) {
-  const day = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/London" }).format(new Date());
-  if (day !== "2026-12-17") return { skipped: "date" };
-  const already = await at(env, `tblMlAgwvgSO8pX1w?maxRecords=1`);
-  if (already.records.length) return { skipped: "already copied" };
-  const copied = {};
-  for (const [oldT, newT] of [["tblSQf02XVBIhPBus", "tblMlAgwvgSO8pX1w"], ["tbluZChIsMVTOJS8P", "tblhWgfBq7hzokKxI"], ["tblw4KXooMsswZdUZ", "tblUPv7SW8KklKT76"]]) {
-    const recs = []; let offset = "";
-    do { const d = await at(env, `${oldT}?pageSize=100&returnFieldsByFieldId=true${offset ? `&offset=${offset}` : ""}`); recs.push(...d.records); offset = d.offset || ""; } while (offset);
-    const rows = recs.map((r) => { const f = {};
-      for (const [k, v] of Object.entries(r.fields)) { const nk = MIGRATE_MAP[k]; if (!nk || v == null || v === "") continue;
-        if (typeof v === "object" && !Array.isArray(v)) { if ("email" in v) continue; f[nk] = v.name ?? v; } else f[nk] = v; }
-      return { fields: f }; });
-    for (let i = 0; i < rows.length; i += 10) await at(env, newT, { method: "POST", body: JSON.stringify({ records: rows.slice(i, i + 10), typecast: true }) });
-    copied[newT] = rows.length;
-  }
-  return { ok: true, copied };
-}
-
 // ------------------------------------------------------------------ routes
 export default {
   // every 10 minutes: file new attachments into the jobs' SharePoint folders (see filing.js)
@@ -206,8 +184,7 @@ export default {
     const url = new URL(request.url);
     try {
       if (url.pathname === "/health") return health(env);
-      if (url.pathname === "/version") return json({ ok: true, deployedFrom: "github", build: "2026-12-17-digest-own-base" });
-      if (url.pathname === "/digest-migrate") return json(await migrateDigestOnce(env)); // one-off, removed after the move
+      if (url.pathname === "/version") return json({ ok: true, deployedFrom: "github", build: "2026-12-17-digest-own-base-2" });
       if (url.pathname === "/hooks/job-folders") return await handleJobFolders(request, env, { at, json });
       if (url.pathname === "/hooks/job-stages") return await handleStageMoves(request, env, { at, json });
       if (url.pathname === "/admin/folder-cleanup") return await handleFolderCleanup(request, env, { at, json });
