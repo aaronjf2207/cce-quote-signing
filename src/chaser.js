@@ -362,3 +362,18 @@ export async function sendSamples(env, D, recId, to) {
   }
   return { ok: true };
 }
+
+// Send chaser 1 to a hand-picked list now (skips the "we emailed them recently" rule). One request per chaser, then a summary.
+export async function sendListNow(env, D, ids, by) {
+  const r = { sent: [], failed: [] };
+  for (const id of ids) {
+    try {
+      const req = new Request("https://internal/hooks/chasers-send", { method: "POST", headers: { "x-hook-key": env.FOLDER_HOOK_KEY, "content-type": "application/json" }, body: JSON.stringify({ id, stage: 1, by }) });
+      const res = await (env.SELF ? env.SELF.fetch(req) : handleChaserSendHook(req, env, D));
+      const j = await res.json().catch(() => ({ ok: false, error: `no reply (${res.status})` }));
+      if (j.sent) r.sent.push(j); else if (!j.ok) r.failed.push({ ref: id, error: j.error });
+    } catch (e) { r.failed.push({ ref: id, error: String(e.message || e) }); }
+  }
+  await sendSummary(env, D, r.sent, r.failed, by);
+  return r;
+}
