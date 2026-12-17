@@ -15,7 +15,7 @@
 // The 8am email only goes out when CHASERS_ON is "1" (Cloudflare variable) – see CHASERS_DEFAULT.
 // GET/POST /admin/chaser-preview shows exactly what would go out (admin key typed in the page), sends nothing.
 
-import { googleToken, SCOPE_READ, PEOPLE } from "./digest.js";
+import { googleToken, SCOPE_READ, PEOPLE, gmailBatch } from "./digest.js";
 
 const CHASERS_DEFAULT = "1"; // on (17 Dec 2026). Set CHASERS_ON=0 in Cloudflare to stop the 8am emails.
 const T_JOBS = "tblpcbvem25wx3v8g";
@@ -97,24 +97,34 @@ ${P("If the project has moved on or the timing isn't right, just let me know and
   };
 }
 
-// ------------------------------------------------------------------ Gmail helpers (Phil's + enquiries@ mailboxes)
-async function gmailLatest(env, mailbox, q) {
-  const token = await googleToken(env, mailbox, SCOPE_READ);
-  const g = async (p) => { const r = await fetch(`https://gmail.googleapis.com/gmail/v1/users/me/${p}`, { headers: { Authorization: `Bearer ${token}` } }); if (!r.ok) throw new Error(`Gmail ${mailbox} (${r.status})`); return r.json(); };
-  const l = await g(`messages?maxResults=1&q=${ff(q)}`);
-  const id = l.messages?.[0]?.id; if (!id) return 0;
-  const m = await g(`messages/${id}?format=minimal`);
-  return Number(m.internalDate) || 0;
-}
-// latest email TO and FROM the client across Phil's and the shared mailbox (0 if none)
-async function contactHistory(env, clientEmail, sinceMs) {
+// ------------------------------------------------------------------ Gmail look-ups (batched: a handful of calls per mailbox,
+// because one Cloudflare run can only make a limited number of outside calls)
+// Returns Map(clientEmail -> {lastOut, lastIn}) across Phil's and the shared mailbox.
+async function contactHistoryAll(env, emails, sinceMs) {
+  const list = [...new Set(emails.map((e) => String(e || "").toLowerCase()).filter((e) => e.includes("@")))];
+  const out = new Map(list.map((e) => [e, { lastOut: 0, lastIn: 0 }]));
+  if (!list.length) return out;
   const after = Math.floor(sinceMs / 1000);
-  let lastOut = 0, lastIn = 0;
+  const or = `{${list.join(" ")}}`;
   for (const box of [phil().email, SHARED]) {
-    lastOut = Math.max(lastOut, await gmailLatest(env, box, `in:sent to:${clientEmail} after:${after}`));
-    lastIn = Math.max(lastIn, await gmailLatest(env, box, `from:${clientEmail} after:${after}`));
+    const token = await googleToken(env, box, SCOPE_READ);
+    const listIds = async (q) => {
+      const r = await fetch(`https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=100&q=${ff(q)}`, { headers: { Authorization: `Bearer ${token}` } });
+      if (!r.ok) throw new Error(`Gmail ${box} search failed (${r.status})`);
+      return ((await r.json()).messages || []).map((m) => m.id);
+    };
+    const meta = async (ids, header) => gmailBatch(token, ids.map((id) => `/gmail/v1/users/me/messages/${id}?format=metadata&metadataHeaders=${header}`));
+    const hv = (m, n) => (((m.payload?.headers || []).find((h) => h.name.toLowerCase() === n.toLowerCase()) || {}).value || "").toLowerCase();
+    for (const m of await meta(await listIds(`from:${or} after:${after}`), "From")) {
+      const t = Number(m.internalDate) || 0, from = hv(m, "From");
+      for (const e of list) if (from.includes(e)) { const x = out.get(e); x.lastIn = Math.max(x.lastIn, t); }
+    }
+    for (const m of await meta(await listIds(`in:sent to:${or} after:${after}`), "To")) {
+      const t = Number(m.internalDate) || 0, to = hv(m, "To");
+      for (const e of list) if (to.includes(e)) { const x = out.get(e); x.lastOut = Math.max(x.lastOut, t); }
+    }
   }
-  return { lastOut, lastIn };
+  return out;
 }
 
 // ------------------------------------------------------------------ the plan
@@ -134,12 +144,17 @@ async function candidates(at, env) {
 export async function buildPlan(env, D, { checkMail = true, now = Date.now() } = {}) {
   const jobs = await candidates(D.at, env);
   const plan = [];
+  let hist = new Map(), mailErr = "";
+  if (checkMail && jobs.length) {
+    const since = Math.min(...jobs.map((r) => Date.parse(r.fields[J.infoChanged] || "") || now - 60 * DAY));
+    try { hist = await contactHistoryAll(env, jobs.map((r) => r.fields[J.email]), since); } catch (e) { mailErr = String(e.message || e); }
+  }
   for (const r of jobs) {
     const f = r.fields;
     const sentAt = Date.parse(f[J.infoChanged] || "") || 0;
     const c1 = Date.parse(f[J.c1] || "") || 0;
-    let lastOut = 0, lastIn = 0, mailErr = "";
-    if (checkMail) { try { ({ lastOut, lastIn } = await contactHistory(env, f[J.email], sentAt || now - 60 * DAY)); } catch (e) { mailErr = String(e.message || e); } }
+    const h = hist.get(String(f[J.email] || "").toLowerCase()) || { lastOut: 0, lastIn: 0 };
+    const lastOut = h.lastOut, lastIn = h.lastIn;
     const e = { id: r.id, ref: f[J.ref], contact: f[J.contact] || "", email: f[J.email], company: f[J.company] || "", site: f[J.site] || "", f, stage: 0, reason: "", due: 0 };
     if (mailErr) { e.reason = `Couldn't check Phil's / enquiries@ email (${mailErr}) – not chased`; plan.push(e); continue; }
     if (lastIn && lastIn > sentAt) { e.reason = `Client emailed us ${ukDate(lastIn)} – not chased`; e.repliedAt = lastIn; plan.push(e); continue; }
@@ -160,8 +175,10 @@ export async function buildPlan(env, D, { checkMail = true, now = Date.now() } =
 // ------------------------------------------------------------------ sending
 function b64(bytes) { let s = ""; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000)); return btoa(s); }
 const b64uStr = (s) => btoa(unescape(encodeURIComponent(s))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const sendTokens = new Map();
 async function sendWithPdf(env, from, fromName, to, bcc, subject, html, pdf, pdfName) {
-  const token = await googleToken(env, from, "https://www.googleapis.com/auth/gmail.send");
+  if (!sendTokens.has(from)) sendTokens.set(from, await googleToken(env, from, "https://www.googleapis.com/auth/gmail.send"));
+  const token = sendTokens.get(from);
   const boundary = "cce" + crypto.randomUUID().replace(/-/g, "");
   const enc = (s) => `=?UTF-8?B?${btoa(unescape(encodeURIComponent(s)))}?=`;
   const parts = [`From: ${enc(fromName)} <${from}>`, `To: ${to}`, ...(bcc ? [`Bcc: ${bcc}`] : []), `Subject: ${enc(subject)}`, "MIME-Version: 1.0", `Content-Type: multipart/mixed; boundary="${boundary}"`, "",
@@ -183,7 +200,7 @@ async function settingEmails(at, env, key) {
 }
 
 // Sends the chasers that were approved (ids), only if each is still due right now.
-export async function runChasers(env, D, { approved = [], stop = [], by = "" } = {}) {
+export async function runChasers(env, D, { approved = [], stop = [], by = "" } = {}) { // keep each call to ~6 chasers (Cloudflare call limits)
   const { at } = D;
   for (const id of stop) await at(env, `${T_JOBS}/${id}`, { method: "PATCH", body: JSON.stringify({ fields: { [J.off]: true } }) }).catch(() => {});
   const plan = await buildPlan(env, D);
@@ -200,25 +217,25 @@ export async function runChasers(env, D, { approved = [], stop = [], by = "" } =
       sent.push(e);
     } catch (err) { failed.push({ ...e, error: String(err.message || err) }); }
   }
-  // daily summary to the team (replaces the per-job 'Chase info form' alerts)
-  const now = Date.now();
-  const after2 = [], replied = [];
-  if (sent.length || failed.length) {
-    const to = await settingEmails(at, env, "Info form chase alert");
-    if (to.length) {
-      const li = (x, extra) => `<li><b>${esc(x.ref)}</b> ${esc(x.site)} – ${esc(x.contact || x.email)}${x.company ? `, ${esc(x.company)}` : ""}${extra ? ` <span style="color:#666">(${esc(extra)})</span>` : ""}</li>`;
-      const sec = (t, arr, fn) => arr.length ? `<h3 style="margin:16px 0 6px">${t} (${arr.length})</h3><ul style="margin:0;padding-left:18px">${arr.map(fn).join("")}</ul>` : "";
-      const html = `<div style="font-family:Arial,sans-serif;font-size:14px;max-width:640px">
-<p>Information form chasers – ${new Date().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "Europe/London" })}</p>
-${sec("Chased today from Phil's email", sent, (x) => li(x, x.stage === 1 ? "1st chaser" : "2nd chaser"))}
-${sec("Client has emailed us – not chased, check where it's at", replied, (x) => li(x, x.reason))}
-${sec("No reply after both chasers – worth a phone call", after2, (x) => li(x, `2nd chaser ${x.when}`))}
-${sec("Couldn't send", failed, (x) => li(x, x.error))}
-<p style="color:#888;font-size:12px">To stop chasers on a job, tick Auto Chase Off on it in Airtable.</p></div>`;
-      for (const addr of to) await sendWithPdf(env, SHARED, "CCE Job System", addr, "", `Form chasers sent: ${sent.length}${failed.length ? `, ${failed.length} failed` : ""}${by ? ` (approved by ${by})` : ""}`, html, null, "").catch((e2) => console.error("chaser summary failed", e2));
-    }
-  }
   return { ok: true, sent, failed };
+}
+async function sendSummary(env, D, sent, failed, by) {
+  if (!sent.length && !failed.length) return;
+  const to = await settingEmails(D.at, env, "Info form chase alert");
+  const li = (x, extra) => `<li><b>${esc(x.ref)}</b> ${esc(x.site)} – ${esc(x.contact || x.email)}${x.company ? `, ${esc(x.company)}` : ""}${extra ? ` <span style="color:#666">(${esc(extra)})</span>` : ""}</li>`;
+  const sec = (t, arr, fn) => arr.length ? `<h3 style="margin:16px 0 6px">${t} (${arr.length})</h3><ul style="margin:0;padding-left:18px">${arr.map(fn).join("")}</ul>` : "";
+  const html = `<div style="font-family:Arial,sans-serif;font-size:14px;max-width:640px">${sec("Chasers sent from Phil's email", sent, (x) => li(x, x.stage === 1 ? "1st chaser" : "2nd chaser"))}${sec("Couldn't send", failed, (x) => li(x, x.error))}
+${by ? `<p style="color:#666">Approved by ${esc(by)}.</p>` : ""}<p style="color:#888;font-size:12px">To stop chasers on a job, tick Auto Chase Off on it in Airtable.</p></div>`;
+  for (const addr of to) await sendWithPdf(env, SHARED, "CCE Job System", addr, "", `Form chasers sent: ${sent.length}${failed.length ? `, ${failed.length} failed` : ""}${by ? ` (approved by ${by})` : ""}`, html, null, "").catch((e) => console.error("chaser summary failed", e));
+}
+// /hooks/chasers-send – sends one small batch (called by the approve page, one batch per request)
+export async function handleChaserSendHook(request, env, D) {
+  if (request.method !== "POST") return D.json({ error: "Method not allowed" }, 405);
+  if (!env.FOLDER_HOOK_KEY || request.headers.get("x-hook-key") !== env.FOLDER_HOOK_KEY) return D.json({ error: "Not authorised" }, 403);
+  const b = await request.json().catch(() => ({}));
+  try { const r = await runChasers(env, D, { approved: b.approved || [], by: b.by || "" });
+    return D.json({ ok: true, sent: r.sent.map(({ f, ...x }) => x), failed: r.failed.map(({ f, ...x }) => x) }); }
+  catch (e) { return D.json({ ok: false, error: String(e.message || e) }, 500); }
 }
 async function listAfterSecond(at, env, now) {
   const f = `AND(OR({Info Form Status}='Sent',{Info Form Status}='Started'),OR({Status}='Enquiry',{Status}='Quoting'),{Chaser 2 Sent}!='',NOT({Auto Chase Off}))`;
@@ -276,7 +293,20 @@ export async function handleChaserApprove(request, env, D, url) {
     const approved = form.getAll("send").map(String), stop = form.getAll("stop").map(String);
     const by = String(form.get("by") || "").slice(0, 40);
     if (!approved.length && !stop.length) return html(`<h2>Nothing ticked</h2><p><a href="${esc(url.pathname + url.search)}">Back</a></p>`);
-    const r = await runChasers(env, D, { approved, stop, by });
+    for (const id of stop) await D.at(env, `${T_JOBS}/${id}`, { method: "PATCH", body: JSON.stringify({ fields: { [J.off]: true } }) }).catch(() => {});
+    const todo = approved.filter((id) => !stop.includes(id));
+    const r = { sent: [], failed: [] };
+    for (let i = 0; i < todo.length; i += 6) {
+      const ids = todo.slice(i, i + 6);
+      try {
+        const req = new Request("https://internal/hooks/chasers-send", { method: "POST", headers: { "x-hook-key": env.FOLDER_HOOK_KEY, "content-type": "application/json" }, body: JSON.stringify({ approved: ids, by }) });
+        const res = await (env.SELF ? env.SELF.fetch(req) : handleChaserSendHook(req, env, D));
+        const j = await res.json().catch(() => ({}));
+        if (!j.ok) throw new Error(j.error || `batch failed (${res.status})`);
+        r.sent.push(...j.sent); r.failed.push(...j.failed);
+      } catch (e) { r.failed.push(...ids.map((id) => ({ ref: id, error: String(e.message || e) }))); }
+    }
+    await sendSummary(env, D, r.sent, r.failed, by);
     return html(`<h2 style="color:#067647">Done</h2><p><b>${r.sent.length}</b> chaser${r.sent.length === 1 ? "" : "s"} sent from Phil's email.${stop.length ? ` ${stop.length} job${stop.length === 1 ? "" : "s"} won't be chased again.` : ""}</p>
 ${r.sent.length ? `<ul>${r.sent.map((x) => `<li>${esc(x.ref)} – ${esc(x.contact || x.email)} (${x.stage === 1 ? "1st" : "2nd"})</li>`).join("")}</ul>` : ""}
 ${r.failed.length ? `<p style="color:#b42318"><b>Couldn't send:</b></p><ul>${r.failed.map((x) => `<li>${esc(x.ref)}: ${esc(x.error)}</li>`).join("")}</ul>` : ""}`);

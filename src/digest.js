@@ -50,7 +50,7 @@ export async function googleToken(env, sub, scope) {
 }
 
 // ------------------------------------------------------------------ Gmail reading (batched so it's only a few calls per mailbox)
-async function gmailBatch(token, paths) {
+export async function gmailBatch(token, paths) {
   if (!paths.length) return [];
   const boundary = "batch_cce_" + Math.random().toString(36).slice(2);
   const body = paths.map((p, i) => `--${boundary}\r\nContent-Type: application/http\r\nContent-ID: <i${i}>\r\n\r\nGET ${p}\r\n\r\n`).join("") + `--${boundary}--`;
