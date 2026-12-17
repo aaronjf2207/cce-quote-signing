@@ -179,7 +179,7 @@ export default {
     const url = new URL(request.url);
     try {
       if (url.pathname === "/health") return health(env);
-      if (url.pathname === "/version") return json({ ok: true, deployedFrom: "github", build: "2026-12-17-private-todos" });
+      if (url.pathname === "/version") return json({ ok: true, deployedFrom: "github", build: "2026-12-17-private-todos-2" });
       if (url.pathname === "/hooks/job-folders") return await handleJobFolders(request, env, { at, json });
       if (url.pathname === "/hooks/job-stages") return await handleStageMoves(request, env, { at, json });
       if (url.pathname === "/admin/folder-cleanup") return await handleFolderCleanup(request, env, { at, json });

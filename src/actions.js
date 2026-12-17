@@ -215,13 +215,13 @@ Reply with JSON only: {"actions":[{"id":"","action":"done|note|handover","note":
     await createMany(at, env, T_ITEMS, news.map((n) => ({
       [F.item]: String(n.title).slice(0, 200), [F.id]: next(), [F.owner]: person.name, [F.status]: "Open",
       [F.section]: SECTION_NAME[n.section] || "Today", [F.detail]: n.detail || "", [F.job]: n.job || "",
-      [F.from]: "Own note", [F.raised]: todayYMD(), [F.token]: newToken(), [F.notes]: addNote("", person.name, "added from a digest update"), [F.ownerUser]: { email: person.email },
+      [F.from]: "Own note", [F.raised]: todayYMD(), [F.token]: newToken(), [F.notes]: addNote("", person.name, "added from a digest update")
     })));
     said.push(`${news.length} new item${news.length === 1 ? "" : "s"} added`); count += news.length;
   }
   const rules = (ai.rules || []).filter((x) => x && x.rule);
   if (rules.length) {
-    await createMany(at, env, T_RULES, rules.map((x) => ({ [R.rule]: String(x.rule).slice(0, 200), [R.owner]: person.name, [R.active]: true, [R.said]: x.said || "", [R.added]: todayYMD(), [R.token]: newToken(), [R.ownerUser]: { email: person.email } })));
+    await createMany(at, env, T_RULES, rules.map((x) => ({ [R.rule]: String(x.rule).slice(0, 200), [R.owner]: person.name, [R.active]: true, [R.said]: x.said || "", [R.added]: todayYMD(), [R.token]: newToken() })));
     said.push(`${rules.length} rule${rules.length === 1 ? "" : "s"} saved`); count += rules.length;
   }
   const unplaced = (ai.unplaced || []).filter(Boolean).map(String);
@@ -322,7 +322,7 @@ Reply with JSON only: {"summary":"one sentence overview of the day","new":[{"sec
       [F.item]: String(n.title).slice(0, 200), [F.id]: next(), [F.owner]: person.name, [F.status]: "Open", [F.section]: SECTION_NAME[n.section],
       [F.detail]: n.detail || "", [F.job]: n.job || "", [F.from]: n.from || "", [F.mailbox]: n.mailbox || "",
       [F.threads]: [...new Set((n.refs || []).map((x) => refThread.get(x)).filter(Boolean))].join("\n"),
-      [F.raised]: today, [F.lastShown]: today, [F.token]: newToken(), [F.ownerUser]: { email: person.email },
+      [F.raised]: today, [F.lastShown]: today, [F.token]: newToken()
     })));
   }
   const items = [...stillOpen, ...created].map((r) => ({
@@ -509,7 +509,12 @@ export async function syncOwnerUsers(env, D, G) {
       const have = String(r.fields[userF]?.email || "").toLowerCase();
       if (want && want !== have) rows.push({ id: r.id, fields: { [userF]: { email: want } } });
     }
-    if (rows.length) { await patchMany(at, env, table, rows.slice(0, 50)); fixed += Math.min(rows.length, 50); }
+    const byEmail = new Map();
+    for (const row of rows.slice(0, 100)) { const e = row.fields[userF].email; if (!byEmail.has(e)) byEmail.set(e, []); byEmail.get(e).push(row); }
+    for (const [email, list] of byEmail) {
+      try { await patchMany(at, env, table, list); fixed += list.length; }
+      catch (e) { console.error("owner user sync: can't set", email, "(not a collaborator on this base?)", String(e.message || e).slice(0, 120)); }
+    }
   }
   return { fixed };
 }
