@@ -185,7 +185,8 @@ async function sendWithPdf(env, from, fromName, to, bcc, subject, html, pdf, pdf
     `--${boundary}`, 'Content-Type: text/html; charset="UTF-8"', "Content-Transfer-Encoding: base64", "", btoa(unescape(encodeURIComponent(html))).replace(/(.{76})/g, "$1\r\n")];
   if (pdf) parts.push(`--${boundary}`, `Content-Type: application/pdf; name="${pdfName}"`, `Content-Disposition: attachment; filename="${pdfName}"`, "Content-Transfer-Encoding: base64", "", b64(pdf).replace(/(.{76})/g, "$1\r\n"));
   parts.push(`--${boundary}--`, "");
-  const r = await fetch("https://gmail.googleapis.com/gmail/v1/users/me/messages/send", { method: "POST", headers: { Authorization: `Bearer ${token}`, "content-type": "application/json" }, body: JSON.stringify({ raw: b64uStr(parts.join("\r\n")) }) });
+  // raw upload: the message goes as-is, no second base64 pass over the whole thing (keeps CPU low)
+  const r = await fetch("https://gmail.googleapis.com/upload/gmail/v1/users/me/messages/send?uploadType=media", { method: "POST", headers: { Authorization: `Bearer ${token}`, "content-type": "message/rfc822" }, body: parts.join("\r\n") });
   if (!r.ok) throw new Error(`Sending failed (${r.status}): ${(await r.text()).slice(0, 200)}`);
 }
 async function requestPdf(env, token) {
@@ -228,14 +229,26 @@ async function sendSummary(env, D, sent, failed, by) {
 ${by ? `<p style="color:#666">Approved by ${esc(by)}.</p>` : ""}<p style="color:#888;font-size:12px">To stop chasers on a job, tick Auto Chase Off on it in Airtable.</p></div>`;
   for (const addr of to) await sendWithPdf(env, SHARED, "CCE Job System", addr, "", `Form chasers sent: ${sent.length}${failed.length ? `, ${failed.length} failed` : ""}${by ? ` (approved by ${by})` : ""}`, html, null, "").catch((e) => console.error("chaser summary failed", e));
 }
-// /hooks/chasers-send – sends one small batch (called by the approve page, one batch per request)
+// /hooks/chasers-send {id, stage, by} – sends ONE chaser in its own request (PDF + email are CPU-heavy).
+// Re-checks the job first so nobody is chased twice.
 export async function handleChaserSendHook(request, env, D) {
   if (request.method !== "POST") return D.json({ error: "Method not allowed" }, 405);
   if (!env.FOLDER_HOOK_KEY || request.headers.get("x-hook-key") !== env.FOLDER_HOOK_KEY) return D.json({ error: "Not authorised" }, 403);
   const b = await request.json().catch(() => ({}));
-  try { const r = await runChasers(env, D, { approved: b.approved || [], by: b.by || "" });
-    return D.json({ ok: true, sent: r.sent.map(({ f, ...x }) => x), failed: r.failed.map(({ f, ...x }) => x) }); }
-  catch (e) { return D.json({ ok: false, error: String(e.message || e) }, 500); }
+  try {
+    const d = await D.at(env, `${T_JOBS}/${b.id}?returnFieldsByFieldId=true`);
+    const f = d.fields, stage = Number(b.stage);
+    const e = { id: d.id, ref: f[J.ref], contact: f[J.contact] || "", email: f[J.email], company: f[J.company] || "", site: f[J.site] || "", stage };
+    const st = sel(f[J.infoStatus]), js = sel(f[J.status]);
+    if (!["Sent", "Started"].includes(st) || !["Enquiry", "Quoting"].includes(js) || f[J.off] || !f[J.email] || !f[J.token]) return D.json({ ok: true, skipped: true, ...e, reason: "no longer due" });
+    if ((stage === 1 && f[J.c1]) || (stage === 2 && (f[J.c2] || !f[J.c1]))) return D.json({ ok: true, skipped: true, ...e, reason: "already sent" });
+    const m = chaserEmail(f, stage);
+    const pdf = await requestPdf(env, f[J.token]);
+    await sendWithPdf(env, phil().email, "Phil D'Souza", e.email, BCC, m.subject, m.html, pdf, `${e.ref} - Information request.pdf`);
+    const note = `${ukDate(Date.now())}: chaser ${stage} emailed to ${e.contact || e.email} from Phil${b.by ? ` (approved by ${b.by})` : ""}`;
+    await D.at(env, `${T_JOBS}/${d.id}`, { method: "PATCH", body: JSON.stringify({ fields: { [stage === 1 ? J.c1 : J.c2]: new Date().toISOString(), [J.notes]: [String(f[J.notes] || "").trim(), note].filter(Boolean).join("\n") } }) });
+    return D.json({ ok: true, sent: true, ...e });
+  } catch (err) { return D.json({ ok: false, error: String(err.message || err) }, 500); }
 }
 async function listAfterSecond(at, env, now) {
   const f = `AND(OR({Info Form Status}='Sent',{Info Form Status}='Started'),OR({Status}='Enquiry',{Status}='Quoting'),{Chaser 2 Sent}!='',NOT({Auto Chase Off}))`;
@@ -294,17 +307,17 @@ export async function handleChaserApprove(request, env, D, url) {
     const by = String(form.get("by") || "").slice(0, 40);
     if (!approved.length && !stop.length) return html(`<h2>Nothing ticked</h2><p><a href="${esc(url.pathname + url.search)}">Back</a></p>`);
     for (const id of stop) await D.at(env, `${T_JOBS}/${id}`, { method: "PATCH", body: JSON.stringify({ fields: { [J.off]: true } }) }).catch(() => {});
-    const todo = approved.filter((id) => !stop.includes(id));
+    const want = new Set(approved.filter((id) => !stop.includes(id)));
+    const due = (await buildPlan(env, D)).filter((x) => x.stage && want.has(x.id));
     const r = { sent: [], failed: [] };
-    for (let i = 0; i < todo.length; i += 6) {
-      const ids = todo.slice(i, i + 6);
+    for (const x of due) {
+      const base = { ref: x.ref, contact: x.contact, email: x.email, company: x.company, site: x.site, stage: x.stage };
       try {
-        const req = new Request("https://internal/hooks/chasers-send", { method: "POST", headers: { "x-hook-key": env.FOLDER_HOOK_KEY, "content-type": "application/json" }, body: JSON.stringify({ approved: ids, by }) });
+        const req = new Request("https://internal/hooks/chasers-send", { method: "POST", headers: { "x-hook-key": env.FOLDER_HOOK_KEY, "content-type": "application/json" }, body: JSON.stringify({ id: x.id, stage: x.stage, by }) });
         const res = await (env.SELF ? env.SELF.fetch(req) : handleChaserSendHook(req, env, D));
-        const j = await res.json().catch(() => ({}));
-        if (!j.ok) throw new Error(j.error || `batch failed (${res.status})`);
-        r.sent.push(...j.sent); r.failed.push(...j.failed);
-      } catch (e) { r.failed.push(...ids.map((id) => ({ ref: id, error: String(e.message || e) }))); }
+        const j = await res.json().catch(() => ({ ok: false, error: `no reply (${res.status})` }));
+        if (j.sent) r.sent.push(base); else if (!j.ok) r.failed.push({ ...base, error: j.error || `failed (${res.status})` });
+      } catch (e) { r.failed.push({ ...base, error: String(e.message || e) }); }
     }
     await sendSummary(env, D, r.sent, r.failed, by);
     return html(`<h2 style="color:#067647">Done</h2><p><b>${r.sent.length}</b> chaser${r.sent.length === 1 ? "" : "s"} sent from Phil's email.${stop.length ? ` ${stop.length} job${stop.length === 1 ? "" : "s"} won't be chased again.` : ""}</p>
