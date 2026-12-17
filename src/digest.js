@@ -15,8 +15,8 @@ import { itemsOn, processUpdates, prioritiseWithItems, renderItems, recentUpdate
 
 const DOMAIN = "completecivils.com";
 export const PEOPLE = [
-  { name: "Aaron", email: "aaron@completecivils.com", mgmt: true, shared: ["enquiries@completecivils.com", "utilities@completecivils.com", "accounts@completecivils.com"] },
-  { name: "Phil", email: "phildsouza@completecivils.com", mgmt: true, shared: ["enquiries@completecivils.com", "utilities@completecivils.com"] },
+  { name: "Aaron", email: "aaron@completecivils.com", mgmt: true, shared: ["enquiries@completecivils.com", "utilities@completecivils.com", "accounts@completecivils.com", "orders@completecivils.com"] },
+  { name: "Phil", email: "phildsouza@completecivils.com", mgmt: true, shared: ["enquiries@completecivils.com", "utilities@completecivils.com", "orders@completecivils.com"] },
   { name: "Ciaran", email: "ciaran@completecivils.com", mgmt: true, shared: ["enquiries@completecivils.com", "utilities@completecivils.com", "accounts@completecivils.com"] },
   { name: "Thomas", email: "thomas@completecivils.com" },
   { name: "Megan", email: "megan@completecivils.com" },

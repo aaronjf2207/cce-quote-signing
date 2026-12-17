@@ -184,7 +184,13 @@ export default {
     const url = new URL(request.url);
     try {
       if (url.pathname === "/health") return health(env);
-      if (url.pathname === "/version") return json({ ok: true, deployedFrom: "github", build: "2026-12-17-digest-own-base-2" });
+      if (url.pathname === "/version") return json({ ok: true, deployedFrom: "github", build: "2026-12-17-orders-mailbox" });
+      if (url.pathname === "/orders-check") { // temporary: can the server read the orders mailbox? (status only, no content)
+        try { const box = DIGEST_G.PEOPLE[1].shared.find((x) => x.startsWith("orders"));
+          const t = await DIGEST_G.googleToken(env, box, DIGEST_G.SCOPE_READ);
+          const r = await fetch("https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=1&q=newer_than:7d", { headers: { Authorization: `Bearer ${t}` } });
+          const d = await r.json(); return json({ status: r.status, recentMessages: (d.messages || []).length > 0 }); }
+        catch (e) { return json({ error: String(e.message || e).slice(0, 200) }); } }
       if (url.pathname === "/hooks/job-folders") return await handleJobFolders(request, env, { at, json });
       if (url.pathname === "/hooks/job-stages") return await handleStageMoves(request, env, { at, json });
       if (url.pathname === "/admin/folder-cleanup") return await handleFolderCleanup(request, env, { at, json });
