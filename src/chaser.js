@@ -337,3 +337,15 @@ export async function handleChaserPreview(request, env, D) {
 ${due.map((x) => { const m = chaserEmail(x.f, x.stage); return `<div style="border:1px solid #ddd;border-radius:8px;padding:12px;margin:14px 0"><div style="color:#666;font-size:13px">${esc(x.ref)} · chaser ${x.stage} · to ${esc(x.email)} · from Phil · PDF attached</div><div style="font-weight:bold;margin:6px 0">${esc(m.subject)}</div>${m.html}</div>`; }).join("")}
 <h3>Not chased today (${not.length})</h3><ul>${not.map((x) => `<li>${esc(x.ref)} ${esc(x.site)} – ${esc(x.reason)}</li>`).join("")}</ul>`);
 }
+
+// Practice run: chaser 1 and 2 for one job, sent from Phil to one internal address only, marked [TEST]. Changes nothing on the job.
+export async function sendSamples(env, D, recId, to) {
+  const d = await D.at(env, `${T_JOBS}/${recId}?returnFieldsByFieldId=true`);
+  const f = d.fields;
+  const pdf = await requestPdf(env, f[J.token]);
+  for (const stage of [1, 2]) {
+    const m = chaserEmail(f, stage);
+    await sendWithPdf(env, phil().email, "Phil D'Souza", to, "", `[TEST] ${m.subject}`, m.html, pdf, `${f[J.ref]} - Information request.pdf`);
+  }
+  return { ok: true };
+}
