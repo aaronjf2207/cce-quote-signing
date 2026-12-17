@@ -21,13 +21,13 @@ export const F = {
   section: "fld94FgelryTmqKra", detail: "fldfvivvWiMGMprdD", job: "fldwjnbmr5ok0KMJ4", notes: "fld1aWUhQDTMj7sYZ",
   from: "fldNEicShuZnjwiZu", mailbox: "fldqGO0VQRaQhO9UF", threads: "fldZVR9uWB5EcVf1k", handedFrom: "fldWQG9Iv7fUTxAws",
   closedVia: "fldNqcJc4q7IZXf6w", raised: "flduhQF2ec9FMtyQ7", lastShown: "fldhCZuI3owjvfZRt", closedOn: "fldk5m5RwxwKlbVLL",
-  token: "fldJnW5SjlRLJWY0K", handoverEmailed: "fldVOMbpwsn5nbHr0",
+  token: "fldJnW5SjlRLJWY0K", handoverEmailed: "fldVOMbpwsn5nbHr0", ownerUser: "fldhJD9q9b3dJqhh6",
 };
 const T_UPD = "tblw4KXooMsswZdUZ";
 const U = { title: "fldtAdtsJ8zP1BCnx", msgId: "fld8SMtlDovuZWrps", person: "fld3eWmMusajQvkAb", received: "fldJpGimSAUv3Rk8j", text: "fldsr19az9NfSb2uM", result: "flddaQI008n4z2SiY" };
 
 const T_RULES = "tbluZChIsMVTOJS8P";
-const R = { rule: "fldKYsfUoFBIGxjwE", owner: "fldJ1pkKZfm2pWSyL", active: "fld8L8gAeicVKrTQr", said: "fldzRGehC9xFmszU3", added: "fldvK54OvfJqN7xlE", token: "fldtO213sJLt41Hi6" };
+const R = { rule: "fldKYsfUoFBIGxjwE", owner: "fldJ1pkKZfm2pWSyL", active: "fld8L8gAeicVKrTQr", said: "fldzRGehC9xFmszU3", added: "fldvK54OvfJqN7xlE", token: "fldtO213sJLt41Hi6", ownerUser: "fldHJNSl9GLdR7e1a" };
 export async function rulesFor(at, env, person) {
   return listAll(at, env, T_RULES, `AND({Owner}='${q(person.name)}',{Active})`, 100);
 }
@@ -215,13 +215,13 @@ Reply with JSON only: {"actions":[{"id":"","action":"done|note|handover","note":
     await createMany(at, env, T_ITEMS, news.map((n) => ({
       [F.item]: String(n.title).slice(0, 200), [F.id]: next(), [F.owner]: person.name, [F.status]: "Open",
       [F.section]: SECTION_NAME[n.section] || "Today", [F.detail]: n.detail || "", [F.job]: n.job || "",
-      [F.from]: "Own note", [F.raised]: todayYMD(), [F.token]: newToken(), [F.notes]: addNote("", person.name, "added from a digest update"),
+      [F.from]: "Own note", [F.raised]: todayYMD(), [F.token]: newToken(), [F.notes]: addNote("", person.name, "added from a digest update"), [F.ownerUser]: { email: person.email },
     })));
     said.push(`${news.length} new item${news.length === 1 ? "" : "s"} added`); count += news.length;
   }
   const rules = (ai.rules || []).filter((x) => x && x.rule);
   if (rules.length) {
-    await createMany(at, env, T_RULES, rules.map((x) => ({ [R.rule]: String(x.rule).slice(0, 200), [R.owner]: person.name, [R.active]: true, [R.said]: x.said || "", [R.added]: todayYMD(), [R.token]: newToken() })));
+    await createMany(at, env, T_RULES, rules.map((x) => ({ [R.rule]: String(x.rule).slice(0, 200), [R.owner]: person.name, [R.active]: true, [R.said]: x.said || "", [R.added]: todayYMD(), [R.token]: newToken(), [R.ownerUser]: { email: person.email } })));
     said.push(`${rules.length} rule${rules.length === 1 ? "" : "s"} saved`); count += rules.length;
   }
   const unplaced = (ai.unplaced || []).filter(Boolean).map(String);
@@ -322,7 +322,7 @@ Reply with JSON only: {"summary":"one sentence overview of the day","new":[{"sec
       [F.item]: String(n.title).slice(0, 200), [F.id]: next(), [F.owner]: person.name, [F.status]: "Open", [F.section]: SECTION_NAME[n.section],
       [F.detail]: n.detail || "", [F.job]: n.job || "", [F.from]: n.from || "", [F.mailbox]: n.mailbox || "",
       [F.threads]: [...new Set((n.refs || []).map((x) => refThread.get(x)).filter(Boolean))].join("\n"),
-      [F.raised]: today, [F.lastShown]: today, [F.token]: newToken(),
+      [F.raised]: today, [F.lastShown]: today, [F.token]: newToken(), [F.ownerUser]: { email: person.email },
     })));
   }
   const items = [...stillOpen, ...created].map((r) => ({
@@ -490,4 +490,26 @@ export async function runHandoverEmails(env, D, G) {
     await at(env, `${T_ITEMS}/${r.id}`, { method: "PATCH", body: JSON.stringify({ fields }) });
   }
   return { sent };
+}
+
+// Every 10 minutes: make each to-do's and rule's "Owner User" (Airtable sign-in) match its Owner, so the My to-dos page
+// only shows people their own. Covers hand-overs, to-dos added on the page and anything edited by hand.
+export async function syncOwnerUsers(env, D, G) {
+  const { at } = D;
+  const byName = new Map(G.PEOPLE.map((p) => [p.name, p.email.toLowerCase()]));
+  let fixed = 0;
+  for (const [table, ownerF, userF, formula] of [
+    [T_ITEMS, F.owner, F.ownerUser, `OR({Status}='Open',IS_AFTER({Closed On},DATEADD(NOW(),-8,'days')))`],
+    [T_RULES, R.owner, R.ownerUser, ""],
+  ]) {
+    const recs = await listAll(at, env, table, formula, 600);
+    const rows = [];
+    for (const r of recs) {
+      const want = byName.get(sel(r.fields[ownerF]));
+      const have = String(r.fields[userF]?.email || "").toLowerCase();
+      if (want && want !== have) rows.push({ id: r.id, fields: { [userF]: { email: want } } });
+    }
+    if (rows.length) { await patchMany(at, env, table, rows.slice(0, 50)); fixed += Math.min(rows.length, 50); }
+  }
+  return { fixed };
 }
