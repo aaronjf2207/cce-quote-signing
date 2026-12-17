@@ -40,14 +40,16 @@ export function firstName(contact) {
   const w = String(contact || "").trim().split(/\s+/)[0] || "";
   return /^[A-Za-z][A-Za-z'’-]+$/.test(w) ? w[0].toUpperCase() + w.slice(1) : "";
 }
+// Returns the project with its article, e.g. "the Vicarage Lane development in Epping" or "your project".
 export function projectPhrase(f) {
   const own = String(f[J.projName] || "").trim();
-  if (own) return own;
-  const site = String(f[J.site] || "").trim();
+  if (own) return /^(the|your|our)\s/i.test(own) ? own : `the ${own}`;
+  let site = String(f[J.site] || "").trim().replace(/^the\s+/i, "");
   if (!site || /^various/i.test(site)) return "your project";
-  const m = site.match(/^(.+?),\s*([^,]+)$/);
-  if (m) return `${m[1]} development in ${m[2]}`;
-  return `${site} development`;
+  site = site.replace(/^site in\s+/i, "");
+  const m = site.match(/^(.+?),\s*([A-Z][A-Za-z' -]+)$/); // "Vicarage Lane, Epping" – last part a place name (no digits)
+  if (m && !/\d/.test(m[2])) return `the ${m[1]} development in ${m[2]}`;
+  return `the ${site} development`;
 }
 export function servicesPhrase(f) {
   const s = (f[J.services] || []).map(sel);
@@ -64,8 +66,8 @@ export function chaserEmail(f, stage) {
   const link = `${BASE}/info/${f[J.token]}`;
   const glenigan = sel(f[J.source]) === "Glenigan";
   const thanks = glenigan
-    ? `Thank you again for letting us know you were interested in our ${svc} for the ${proj}.`
-    : `Thank you again for your enquiry about our ${svc} for the ${proj}.`;
+    ? `Thank you again for letting us know you were interested in our ${svc} for ${proj}.`
+    : `Thank you again for your enquiry about our ${svc} for ${proj}.`;
   const P = (t) => `<p style="margin:0 0 12px">${t}</p>`;
   const style = `font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;color:#222;max-width:640px`;
   if (stage === 1) {
@@ -86,7 +88,7 @@ ${P("Just reply to this email with your preference and I'll take it from there."
   return {
     subject: `Following up – ${String(f[J.site] || f[J.ref] || "").trim()}`,
     html: `<div style="${style}">${P(hi)}
-${P(`I hope you're well. I just wanted to check in once more about the ${proj}. We'd still be glad to help with your ${svc}, and we haven't yet received the enquiry form back.`)}
+${P(`I hope you're well. I just wanted to check in once more about ${proj}. We'd still be glad to help with your ${svc}, and we haven't yet received the enquiry form back.`)}
 ${P(`If it's easier, simply reply with whatever you have (drawings, a site layout or rough power requirements) or let me know a good time for a quick call, and I'll take it from there. I've attached the form again, and you can also fill it in online here: <a href="${link}">${link}</a>`)}
 ${P("If the project has moved on or the timing isn't right, just let me know and I won't keep chasing.")}${SIG}</div>`,
   };
