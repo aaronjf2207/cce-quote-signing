@@ -21,7 +21,7 @@ export const F = {
   section: "fld94FgelryTmqKra", detail: "fldfvivvWiMGMprdD", job: "fldwjnbmr5ok0KMJ4", notes: "fld1aWUhQDTMj7sYZ",
   from: "fldNEicShuZnjwiZu", mailbox: "fldqGO0VQRaQhO9UF", threads: "fldZVR9uWB5EcVf1k", handedFrom: "fldWQG9Iv7fUTxAws",
   closedVia: "fldNqcJc4q7IZXf6w", raised: "flduhQF2ec9FMtyQ7", lastShown: "fldhCZuI3owjvfZRt", closedOn: "fldk5m5RwxwKlbVLL",
-  token: "fldJnW5SjlRLJWY0K",
+  token: "fldJnW5SjlRLJWY0K", handoverEmailed: "fldVOMbpwsn5nbHr0",
 };
 const T_UPD = "tblw4KXooMsswZdUZ";
 const U = { title: "fldtAdtsJ8zP1BCnx", msgId: "fld8SMtlDovuZWrps", person: "fld3eWmMusajQvkAb", received: "fldJpGimSAUv3Rk8j", text: "fldsr19az9NfSb2uM", result: "flddaQI008n4z2SiY" };
@@ -203,7 +203,7 @@ Reply with JSON only: {"actions":[{"id":"","action":"done|note|handover","note":
     else if (a.action === "handover") {
       const to = G.PEOPLE.find((p) => p.name.toLowerCase() === String(a.to || "").toLowerCase() && itemsOn(env, p));
       if (!to || to.name === person.name) { (ai.unplaced ||= []).push(`Hand over ${r.fields[F.id]} to "${a.to}" – they're not on the to-do digest yet`); continue; }
-      Object.assign(fields, { [F.owner]: to.name, [F.handedFrom]: person.name, [F.notes]: addNote(notes, person.name, `handed over to ${to.name}`) });
+      Object.assign(fields, { [F.owner]: to.name, [F.handedFrom]: person.name, [F.handoverEmailed]: false, [F.notes]: addNote(notes, person.name, `handed over to ${to.name}`) });
       said.push(`${r.fields[F.id]} handed to ${to.name}`);
     } else said.push(`${r.fields[F.id]} note added`);
     rows.set(r.id, { id: r.id, fields }); count++;
@@ -434,7 +434,7 @@ ${on ? "" : `<form method="post" action="/d/rule/${escH(tok)}/on" style="margin-
     else if (choice === "open" && sel(f[F.status]) !== "Open") { Object.assign(fields, { [F.status]: "Open", [F.closedVia]: null, [F.closedOn]: null }); msg = "Back on your list."; }
     else if (choice === "handover") {
       if (!to || to.name === owner) return page("Pick someone", `<main><div class="card notice"><h2>Pick who to hand it to</h2><p><a href="/d/${escH(token)}">Go back</a></p></div></main>`, 400, PAGE_CSS);
-      Object.assign(fields, { [F.owner]: to.name, [F.handedFrom]: owner, [F.status]: "Open", [F.notes]: addNote(notes, owner, `handed over to ${to.name}`) });
+      Object.assign(fields, { [F.owner]: to.name, [F.handedFrom]: owner, [F.status]: "Open", [F.handoverEmailed]: true, [F.notes]: addNote(notes, owner, `handed over to ${to.name}`) });
       msg = `Handed to ${to.name}. They've been emailed and it'll be in their digest tomorrow.`;
       const from = G.PEOPLE.find((p) => p.name === owner);
       const html = `<div style="font-family:Arial,sans-serif;font-size:14px;max-width:600px"><p>Hi ${escH(to.name)},</p><p>${escH(owner)} has handed this over to you:</p>
@@ -463,4 +463,31 @@ ${others.length ? `<label><input type="radio" name="what" value="handover" id="h
 <button class="btn" type="submit">Save</button></form></main>`, 200, PAGE_CSS);
   }
   return new Response("Method not allowed", { status: 405 });
+}
+
+// Every 10 minutes: email the new owner about any hand-over made on the My to-dos page (or by reply) that hasn't been emailed.
+export const TODOS_PAGE = "https://airtable.com/appHo9L8pJ43Eivy7/pagc6k1BQX21CZ4Yd";
+export function handoverEmailHtml(to, from, f, token) {
+  return `<div style="font-family:Arial,sans-serif;font-size:14px;max-width:600px"><p>Hi ${escH(to)},</p><p>${escH(from)} has handed this over to you:</p>
+<div style="border-left:3px solid #E87600;padding:6px 12px;margin:10px 0"><b>${escH(f[F.item])}</b>${f[F.job] ? ` <span style="background:#eef2f7;border-radius:4px;padding:1px 6px;font-size:12px">${escH(f[F.job])}</span>` : ""}<br>${escH(f[F.detail] || "")}${f[F.notes] ? `<div style="margin-top:6px;background:#fff8e6;padding:6px 8px;border-radius:4px;color:#5b4500;white-space:pre-line">${escH(String(f[F.notes]).split("\n").slice(-4).join("\n"))}</div>` : ""}</div>
+<p>${token ? `<a href="${BASE_URL}/d/${escH(token)}/done" style="background:#067647;color:#fff;padding:7px 12px;border-radius:6px;text-decoration:none;font-weight:bold">✓ Done</a> &nbsp; <a href="${BASE_URL}/d/${escH(token)}" style="color:#344054">✎ Note / hand over</a> &nbsp; ` : ""}<a href="${TODOS_PAGE}" style="color:#344054">See your to-do list</a></p>
+<p style="color:#888;font-size:12px">It's on your to-do list now and will be in your digest tomorrow morning.</p></div>`;
+}
+export async function runHandoverEmails(env, D, G) {
+  const { at } = D;
+  const recs = await listAll(at, env, T_ITEMS, `AND({Handed From}!='',NOT({Handover Emailed}),{Status}='Open')`, 20);
+  let sent = 0;
+  for (const r of recs.slice(0, 8)) {
+    const f = r.fields, toName = sel(f[F.owner]), fromName = String(f[F.handedFrom] || "");
+    const to = G.PEOPLE.find((p) => p.name === toName), from = G.PEOPLE.find((p) => p.name === fromName);
+    const fields = { [F.handoverEmailed]: true };
+    if (to && toName !== fromName) {
+      let token = f[F.token];
+      if (!token) { token = newToken(); fields[F.token] = token; }
+      try { await G.sendMail(env, from?.email || to.email, to.email, `${fromName} handed you: ${f[F.item]}`.slice(0, 150), handoverEmailHtml(toName, fromName, f, token), "CCE Daily Digest"); sent++; }
+      catch (e) { console.error("handover email failed", r.id, e); continue; }
+    }
+    await at(env, `${T_ITEMS}/${r.id}`, { method: "PATCH", body: JSON.stringify({ fields }) });
+  }
+  return { sent };
 }

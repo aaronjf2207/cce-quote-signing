@@ -15,7 +15,7 @@
 
 import { handleFileSync, runFileSync } from "./filing.js";
 import { handleDigestAdmin, handleDigestHook, runDailyDigests, handleDigestUpdatesHook, handleDigestTestPage, G as DIGEST_G } from "./digest.js";
-import { handleActionLink } from "./actions.js";
+import { handleActionLink, runHandoverEmails } from "./actions.js";
 import { handleChaserHook, handleChaserPreview, handleChaserApprove, handleChaserSendHook, chasersOn } from "./chaser.js";
 import { handleTrainingSync, runTrainingSync } from "./training.js";
 import { handleGleniganDocs } from "./glenigan.js";
@@ -163,6 +163,8 @@ export default {
       if (env.TIMESHEET_MAIL_OFF !== "1" && /^Sun 15:0/.test(n)) ctx.waitUntil(tsMail(env, "sunday"));
       if (env.TIMESHEET_MAIL_OFF !== "1" && /^Mon 12:0/.test(n)) ctx.waitUntil(tsMail(env, "monday")); }
     if (STAGE_FOLDERS_LIVE && env.STAGE_FOLDERS_OFF !== "1" && env.SELF && env.FOLDER_HOOK_KEY) ctx.waitUntil(env.SELF.fetch(new Request("https://internal/hooks/job-stages", { method: "POST", headers: { "x-hook-key": env.FOLDER_HOOK_KEY, "content-type": "application/json" }, body: "{}" })).then(async (r) => console.log("job-stages", r.status, (await r.text()).slice(0, 500))).catch((e) => console.error("job-stages failed", e)));
+    // to-dos handed over on the My to-dos page: email the new owner
+    ctx.waitUntil(runHandoverEmails(env, { at, json }, DIGEST_G).then((r) => r.sent && console.log("handover emails", r.sent)).catch((e) => console.error("handover emails failed", e)));
     // info-form chasers: 08:00-08:09 London, Mon-Fri, email the approval list (only when CHASERS_ON = 1; nothing goes to clients until approved)
     { const p = Object.fromEntries(new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", weekday: "short", hour: "2-digit", minute: "2-digit", hour12: false }).formatToParts(new Date()).map((x) => [x.type, x.value]));
       if (chasersOn(env) && p.hour === "08" && Number(p.minute) < 10 && !["Sat", "Sun"].includes(p.weekday) && env.SELF && env.FOLDER_HOOK_KEY)
@@ -175,7 +177,7 @@ export default {
     const url = new URL(request.url);
     try {
       if (url.pathname === "/health") return health(env);
-      if (url.pathname === "/version") return json({ ok: true, deployedFrom: "github", build: "2026-12-17-todos-page" });
+      if (url.pathname === "/version") return json({ ok: true, deployedFrom: "github", build: "2026-12-17-handover-emails" });
       if (url.pathname === "/hooks/job-folders") return await handleJobFolders(request, env, { at, json });
       if (url.pathname === "/hooks/job-stages") return await handleStageMoves(request, env, { at, json });
       if (url.pathname === "/admin/folder-cleanup") return await handleFolderCleanup(request, env, { at, json });
