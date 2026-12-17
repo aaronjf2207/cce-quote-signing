@@ -15,19 +15,19 @@
 //
 // Switched on per person with DIGEST_ITEMS in Cloudflare ("all", or a comma list of emails / first names). Default: everyone.
 
-export const T_ITEMS = "tblSQf02XVBIhPBus";
+export const T_ITEMS = "tblMlAgwvgSO8pX1w";
 export const F = {
-  item: "fldsJ4sh3skdUJCAM", id: "fldfnkmLMMUjjMpge", owner: "fldeJdli8spkFCP9k", status: "fldsDDpNFdCNzVUzv",
-  section: "fld94FgelryTmqKra", detail: "fldfvivvWiMGMprdD", job: "fldwjnbmr5ok0KMJ4", notes: "fld1aWUhQDTMj7sYZ",
-  from: "fldNEicShuZnjwiZu", mailbox: "fldqGO0VQRaQhO9UF", threads: "fldZVR9uWB5EcVf1k", handedFrom: "fldWQG9Iv7fUTxAws",
-  closedVia: "fldNqcJc4q7IZXf6w", raised: "flduhQF2ec9FMtyQ7", lastShown: "fldhCZuI3owjvfZRt", closedOn: "fldk5m5RwxwKlbVLL",
-  token: "fldJnW5SjlRLJWY0K", handoverEmailed: "fldVOMbpwsn5nbHr0", ownerUser: "fldhJD9q9b3dJqhh6",
+  item: "fldZSPSnajG6IIdbg", id: "fldUg0eru9xXmnZrF", owner: "flda5yAK4eU6dclrs", status: "fldLLmyS5Cy28wzjc",
+  section: "fldSrVW905UkcJbS6", detail: "fld7mqg5CeFIZH5OK", job: "flddzaPXL5zaAgGhG", notes: "fldObuePi9oR0Yr7T",
+  from: "fld9ymEgzlWyrLOch", mailbox: "fldlxz9vL6QYXVjJO", threads: "fldVpHXfi4FL9FhgM", handedFrom: "fldCTnDJBkBE3PC7A",
+  closedVia: "fldmvoqzCoJ3TcSYd", raised: "fldrDorQPxS4zdgZa", lastShown: "fldcdRSWHBb0Ec2wW", closedOn: "fldzUhnBu55xX0Ji1",
+  token: "fld7dGjmQs0pUViKW", handoverEmailed: "fldBlhH9P0enpi5Wv", ownerUser: "fldVgCUDU8dyL9nYv",
 };
-const T_UPD = "tblw4KXooMsswZdUZ";
-const U = { title: "fldtAdtsJ8zP1BCnx", msgId: "fld8SMtlDovuZWrps", person: "fld3eWmMusajQvkAb", received: "fldJpGimSAUv3Rk8j", text: "fldsr19az9NfSb2uM", result: "flddaQI008n4z2SiY" };
+const T_UPD = "tblUPv7SW8KklKT76";
+const U = { title: "fldm0fcb4qGTN6HpK", msgId: "fldaPjh9NhwJLWRLL", person: "fldd11GFBKaPe331x", received: "fldwgvjrd4X73eGXu", text: "fldNpNPQ1a4Ujau7N", result: "fldMebCiOMx3tPpBW" };
 
-const T_RULES = "tbluZChIsMVTOJS8P";
-const R = { rule: "fldKYsfUoFBIGxjwE", owner: "fldJ1pkKZfm2pWSyL", active: "fld8L8gAeicVKrTQr", said: "fldzRGehC9xFmszU3", added: "fldvK54OvfJqN7xlE", token: "fldtO213sJLt41Hi6", ownerUser: "fldHJNSl9GLdR7e1a" };
+const T_RULES = "tblhWgfBq7hzokKxI";
+const R = { rule: "fldtZtRiqocsNnHss", owner: "fldTyAhQByhEYx2Dy", active: "fldTFPKYUWForqEVs", said: "fldy9ve2NtiJWqOfl", added: "fldgvzDEKMxl9pfZu", token: "fldRyJaXUolCAsvJM", ownerUser: "fldwlaYKFTbKodxdB" };
 export async function rulesFor(at, env, person) {
   return listAll(at, env, T_RULES, `AND({Owner}='${q(person.name)}',{Active})`, 100);
 }
@@ -367,7 +367,7 @@ export function renderItems(person, r) {
   const unplaced = r.unplaced?.length ? `<div style="margin:18px 0 0;padding:10px 12px;border:1px solid #f79009;border-radius:6px;background:#fffaeb"><b>From your updates – couldn't tell which item these were for:</b><ul style="margin:6px 0 0;padding-left:18px">${r.unplaced.map((u) => `<li>${escH(u)}</li>`).join("")}</ul><span style="font-size:12px;color:#666">Reply with the item code (e.g. ${escH(r.items[0]?.id || "A1217-01")}) and it'll be sorted tomorrow.</span></div>` : "";
   const rulesH = r.newRules?.length ? `<div style="margin:18px 0 0;padding:10px 12px;border:1px solid #6941c6;border-radius:6px;background:#f9f5ff"><b>Saved from your reply – your digest will now:</b><ul style="margin:6px 0 0;padding-left:18px">${r.newRules.map((x) => `<li>${escH(x.rule)}${x.active ? ` <a href="${BASE_URL}/d/rule/${x.token}/off" style="color:#6941c6;font-size:12px">turn off</a>` : ` <span style="color:#888;font-size:12px">(turned off)</span>`}</li>`).join("")}</ul></div>` : "";
   const hiddenH = r.hidden?.length ? `<p style="margin:14px 0 0;color:#667085;font-size:12px">${r.hidden.length} email${r.hidden.length === 1 ? "" : "s"} left out because of your rules: ${r.hidden.map(escH).join("; ")}</p>` : "";
-  const how = `<p style="margin:22px 0 0"><a href="https://airtable.com/appHo9L8pJ43Eivy7/pagc6k1BQX21CZ4Yd" style="display:inline-block;background:#24443a;color:#fff;border-radius:6px;padding:7px 13px;font-size:13px;font-weight:bold;text-decoration:none">See your full to-do list</a></p><div style="margin:12px 0 0;padding:10px 12px;background:#f2f4f7;border-radius:6px;font-size:13px;color:#344054"><b>Updating your list:</b> tap <b>✓ Done</b> or <b>✎ Note / hand over</b> on any item. Or just <b>reply to this email</b> in plain words – e.g. <i>"${escH(r.items[0]?.id || "A1217-01")} done"</i>, <i>"called Kevin re Montegu, no answer, chase tomorrow"</i>, <i>"hand Constructionline to Thomas"</i>, or anything new from a phone call. You can also tell it what you do or don't want to see, e.g. <i>"I don't need SharePoint filing alerts"</i>, and it'll remember. Replies are read before tomorrow's digest.</div>`;
+  const how = `<p style="margin:22px 0 0"><a href="https://airtable.com/appJqttfaGObbWdsM/pagH1mJvmfer9z24g" style="display:inline-block;background:#24443a;color:#fff;border-radius:6px;padding:7px 13px;font-size:13px;font-weight:bold;text-decoration:none">See your full to-do list</a></p><div style="margin:12px 0 0;padding:10px 12px;background:#f2f4f7;border-radius:6px;font-size:13px;color:#344054"><b>Updating your list:</b> tap <b>✓ Done</b> or <b>✎ Note / hand over</b> on any item. Or just <b>reply to this email</b> in plain words – e.g. <i>"${escH(r.items[0]?.id || "A1217-01")} done"</i>, <i>"called Kevin re Montegu, no answer, chase tomorrow"</i>, <i>"hand Constructionline to Thomas"</i>, or anything new from a phone call. You can also tell it what you do or don't want to see, e.g. <i>"I don't need SharePoint filing alerts"</i>, and it'll remember. Replies are read before tomorrow's digest.</div>`;
   return { sections: secs || `<p style="color:#666;margin-top:18px">Nothing on your list today.</p>`, extra: closed + unplaced + rulesH + hiddenH, how };
 }
 
@@ -466,7 +466,7 @@ ${others.length ? `<label><input type="radio" name="what" value="handover" id="h
 }
 
 // Every 10 minutes: email the new owner about any hand-over made on the My to-dos page (or by reply) that hasn't been emailed.
-export const TODOS_PAGE = "https://airtable.com/appHo9L8pJ43Eivy7/pagc6k1BQX21CZ4Yd";
+export const TODOS_PAGE = "https://airtable.com/appJqttfaGObbWdsM/pagH1mJvmfer9z24g";
 export function handoverEmailHtml(to, from, f, token) {
   return `<div style="font-family:Arial,sans-serif;font-size:14px;max-width:600px"><p>Hi ${escH(to)},</p><p>${escH(from)} has handed this over to you:</p>
 <div style="border-left:3px solid #E87600;padding:6px 12px;margin:10px 0"><b>${escH(f[F.item])}</b>${f[F.job] ? ` <span style="background:#eef2f7;border-radius:4px;padding:1px 6px;font-size:12px">${escH(f[F.job])}</span>` : ""}<br>${escH(f[F.detail] || "")}${f[F.notes] ? `<div style="margin-top:6px;background:#fff8e6;padding:6px 8px;border-radius:4px;color:#5b4500;white-space:pre-line">${escH(String(f[F.notes]).split("\n").slice(-4).join("\n"))}</div>` : ""}</div>
