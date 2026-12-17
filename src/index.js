@@ -163,6 +163,11 @@ export default {
       if (env.TIMESHEET_MAIL_OFF !== "1" && /^Sun 15:0/.test(n)) ctx.waitUntil(tsMail(env, "sunday"));
       if (env.TIMESHEET_MAIL_OFF !== "1" && /^Mon 12:0/.test(n)) ctx.waitUntil(tsMail(env, "monday")); }
     if (STAGE_FOLDERS_LIVE && env.STAGE_FOLDERS_OFF !== "1" && env.SELF && env.FOLDER_HOOK_KEY) ctx.waitUntil(env.SELF.fetch(new Request("https://internal/hooks/job-stages", { method: "POST", headers: { "x-hook-key": env.FOLDER_HOOK_KEY, "content-type": "application/json" }, body: "{}" })).then(async (r) => console.log("job-stages", r.status, (await r.text()).slice(0, 500))).catch((e) => console.error("job-stages failed", e)));
+    // ONE-OFF (remove after): send today's chaser approval list at the 11:40 run on 17 Dec 2026
+    { const n = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/London", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date());
+      if (/^2026-12-17, 11:4\d/.test(n) && env.SELF && env.FOLDER_HOOK_KEY)
+        ctx.waitUntil(env.SELF.fetch(new Request("https://internal/hooks/chasers", { method: "POST", headers: { "x-hook-key": env.FOLDER_HOOK_KEY } }))
+          .then(async (r) => console.log("chaser list now", r.status, (await r.text()).slice(0, 300))).catch((e) => console.error("chaser list failed", e))); }
     // info-form chasers: 08:00-08:09 London, Mon-Fri, email the approval list (only when CHASERS_ON = 1; nothing goes to clients until approved)
     { const p = Object.fromEntries(new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", weekday: "short", hour: "2-digit", minute: "2-digit", hour12: false }).formatToParts(new Date()).map((x) => [x.type, x.value]));
       if (chasersOn(env) && p.hour === "08" && Number(p.minute) < 10 && !["Sat", "Sun"].includes(p.weekday) && env.SELF && env.FOLDER_HOOK_KEY)
@@ -175,7 +180,7 @@ export default {
     const url = new URL(request.url);
     try {
       if (url.pathname === "/health") return health(env);
-      if (url.pathname === "/version") return json({ ok: true, deployedFrom: "github", build: "2026-12-17-chasers-approval-off" });
+      if (url.pathname === "/version") return json({ ok: true, deployedFrom: "github", build: "2026-12-17-chasers-on" });
       if (url.pathname === "/hooks/job-folders") return await handleJobFolders(request, env, { at, json });
       if (url.pathname === "/hooks/job-stages") return await handleStageMoves(request, env, { at, json });
       if (url.pathname === "/admin/folder-cleanup") return await handleFolderCleanup(request, env, { at, json });

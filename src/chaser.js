@@ -17,7 +17,7 @@
 
 import { googleToken, SCOPE_READ, PEOPLE } from "./digest.js";
 
-const CHASERS_DEFAULT = "0"; // flip to "1" once approved
+const CHASERS_DEFAULT = "1"; // on (17 Dec 2026). Set CHASERS_ON=0 in Cloudflare to stop the 8am emails.
 const T_JOBS = "tblpcbvem25wx3v8g";
 const T_SETTINGS = "tblGVuqzFF78VD1OJ";
 const J = {
