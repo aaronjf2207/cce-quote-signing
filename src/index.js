@@ -17,7 +17,7 @@ import { handleFileSync, runFileSync } from "./filing.js";
 import { handleDigestAdmin, handleDigestHook, runDailyDigests, handleDigestUpdatesHook, handleDigestTestPage, G as DIGEST_G } from "./digest.js";
 import { handleActionLink, runHandoverEmails, syncOwnerUsers } from "./actions.js";
 import { PAY_BASE, PAY_TABLES, handlePaySyncHook } from "./pay.js";
-import { handleCloseoutHook, runCloseout } from "./closeout.js";
+import { handleCloseoutHook } from "./closeout.js";
 import { handleChaserHook, handleChaserPreview, handleChaserApprove, handleChaserSendHook, chasersOn } from "./chaser.js";
 import { handleTrainingSync, runTrainingSync } from "./training.js";
 import { handleGleniganDocs } from "./glenigan.js";
@@ -194,8 +194,7 @@ export default {
     const url = new URL(request.url);
     try {
       if (url.pathname === "/health") return health(env);
-      if (url.pathname === "/version") return json({ ok: true, deployedFrom: "github", build: "2026-12-18-closeout-3" });
-      if (url.pathname === "/co-run-now") { try { return json(await runCloseout(env, { at, json })); } catch (e) { return json({ error: String(e.message || e).slice(0, 300) }); } } // temporary: first run (counts only)
+      if (url.pathname === "/version") return json({ ok: true, deployedFrom: "github", build: "2026-12-18-closeout-4" });
       if (url.pathname === "/hooks/job-folders") return await handleJobFolders(request, env, { at, json });
       if (url.pathname === "/hooks/job-stages") return await handleStageMoves(request, env, { at, json });
       if (url.pathname === "/admin/folder-cleanup") return await handleFolderCleanup(request, env, { at, json });
