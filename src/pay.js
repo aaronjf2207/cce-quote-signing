@@ -29,7 +29,8 @@ async function writeMany(at, env, table, method, records) {
     await at(env, table, { method, body: JSON.stringify({ records: records.slice(i, i + 10), typecast: true, returnFieldsByFieldId: true }) });
 }
 
-export async function runPaySync(env, D) {
+export async function runPaySync(env, D, opts = {}) {
+  const skip = (name) => !opts.includeTest && isTest(name);
   const at = D.at;
   const out = { peopleAdded: 0, peopleUpdated: 0, weeksAdded: 0, weeksUpdated: 0 };
 
@@ -42,7 +43,7 @@ export async function runPaySync(env, D) {
   const addP = [], updP = [];
   for (const s of staff) {
     const name = String(s.fields[STAFF.name] || "").trim();
-    if (!name || isTest(name)) continue;
+    if (!name || skip(name)) continue;
     const want = { [P.name]: name, [P.role]: nm(s.fields[STAFF.role]) || null, [P.cis]: !!s.fields[STAFF.cis], [P.active]: !!s.fields[STAFF.active] };
     const have = byStaff.get(s.id);
     if (!have) { addP.push({ fields: { ...want, [P.staffId]: s.id } }); continue; }
@@ -78,7 +79,7 @@ export async function runPaySync(env, D) {
   for (const t of sheets) {
     const staffId = (t.fields[TS.person] || [])[0];
     const name = staffName.get(staffId);
-    if (!staffId || !name || isTest(name) || !personOf.get(staffId)) continue;
+    if (!staffId || !name || skip(name) || !personOf.get(staffId)) continue;
     const week = t.fields[TS.week]; const s = sums.get(t.id) || { work: 0, hol: 0, sick: 0 };
     const label = `${name} – w/c ${new Date(week + "T12:00:00Z").toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" })}`;
     const want = { [W.name]: label, [W.week]: week, [W.hours]: r2(s.work), [W.hol]: r2(s.hol), [W.sick]: r2(s.sick), [W.status]: nm(t.fields[TS.status]) || "", [W.person]: [personOf.get(staffId)] };
