@@ -16,7 +16,7 @@
 import { handleFileSync, runFileSync } from "./filing.js";
 import { handleDigestAdmin, handleDigestHook, runDailyDigests, handleDigestUpdatesHook, handleDigestTestPage, G as DIGEST_G } from "./digest.js";
 import { handleActionLink, runHandoverEmails, syncOwnerUsers } from "./actions.js";
-import { PAY_BASE, PAY_TABLES, handlePaySyncHook, runPaySync } from "./pay.js";
+import { PAY_BASE, PAY_TABLES, handlePaySyncHook } from "./pay.js";
 import { handleChaserHook, handleChaserPreview, handleChaserApprove, handleChaserSendHook, chasersOn } from "./chaser.js";
 import { handleTrainingSync, runTrainingSync } from "./training.js";
 import { handleGleniganDocs } from "./glenigan.js";
@@ -188,7 +188,7 @@ export default {
     const url = new URL(request.url);
     try {
       if (url.pathname === "/health") return health(env);
-      if (url.pathname === "/version") return json({ ok: true, deployedFrom: "github", build: "2026-12-18-pay-sync-2" });
+      if (url.pathname === "/version") return json({ ok: true, deployedFrom: "github", build: "2026-12-18-pay-sync-3" });
       if (url.pathname === "/hooks/job-folders") return await handleJobFolders(request, env, { at, json });
       if (url.pathname === "/hooks/job-stages") return await handleStageMoves(request, env, { at, json });
       if (url.pathname === "/admin/folder-cleanup") return await handleFolderCleanup(request, env, { at, json });
@@ -211,7 +211,6 @@ export default {
       if (url.pathname === "/chasers/approve") return await handleChaserApprove(request, env, { at, json }, url);
       if (url.pathname === "/admin/chaser-preview") return await handleChaserPreview(request, env, { at, json });
       if (url.pathname === "/hooks/pay-sync") return await handlePaySyncHook(request, env, { at, json });
-      if (url.pathname === "/pay-sync-now") { try { return json(await runPaySync(env, { at, json }, { includeTest: url.searchParams.get("test") === "1" })); } catch (e) { return json({ error: String(e.message || e).slice(0, 300) }); } } // temporary: first run + check (counts only)
       if (url.pathname === "/hooks/digest-updates") return await handleDigestUpdatesHook(request, env, { at, json });
       if (url.pathname.startsWith("/d/")) return await handleActionLink(request, env, ctx, url, { at, json, page }, DIGEST_G);
       if (url.pathname === "/admin/job-folders") return await handleRestructure(request, env, { at, json });
