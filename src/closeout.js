@@ -5,8 +5,9 @@
 //   - POs suppliers haven't invoiced yet, and supplier invoices still unpaid
 //   - paperwork for each service on the job (Electrical, Electrical subcontract, Civils/Drainage; Gas and Water to follow)
 //   - hired kit not off-hired, and stages not ticked off
-// Each job gets ONE to-do ("Close out 1048 …", id CO-<ref>) in its Lead's digest (Aaron if no Lead). It is rewritten each
-// morning, closes itself when everything is clear, and reopens if it was ticked off but something new turns up.
+// Each job gets a to-do ("Close out 1048 …") in Aaron's, Phil's and Ciaran's digests (ids CO-<ref>~<name>). They are rewritten
+// each morning and close themselves when everything is clear. If one of the three ticks it off, it closes for all three, and it
+// only comes back if the loose ends change.
 
 import { listAll } from "./po.js";
 import { F as I } from "./actions.js";
@@ -22,8 +23,7 @@ const J = {
 const S = { stage: "fldIPnzIh9SObJiEi", job: "fldOCj70rTvpT2uf0", status: "fld73j2BgE2pbldQU", no: "fldliOpOolp9y69om" };
 const IV = { no: "fldqBGO8SdoM8odMr", job: "fldSH3cRmbtv1EVu2", outstanding: "flddi9SU4lxSQn5p6", daysOverdue: "fldpr3gwRcZPwBQRG" };
 const H = { item: "fld5VkTfiIBMxgFX0", owned: "fld33tkBIOFWtN4FW", status: "fldwAz3h9ekCOUpDp", job: "fldYEz0hdehYNjvhx" };
-const PEOPLE = ["Aaron", "Phil", "Ciaran", "Thomas", "Megan", "Sarah"];
-const FALLBACK_OWNER = "Aaron";
+const OWNERS = ["Aaron", "Phil", "Ciaran"];
 const FROM = "Close-out check";
 
 const nm = (v) => (v && typeof v === "object" ? v.name : v) || "";
@@ -104,37 +104,35 @@ export async function runCloseout(env, D) {
   const invBy = byJob(invoices, IV.job), hireBy = byJob(hires, H.job), stageBy = byJob(openStages, S.job);
   for (const arr of stageBy.values()) arr.sort((a, b) => Number(a.fields[S.no] || 0) - Number(b.fields[S.no] || 0));
 
-  // 3. one to-do per job
+  // 3. one to-do per job, for each of the three owners
   const add = [], upd = [], seen = new Set();
+  const closeIt = (r, note) => upd.push({ id: r.id, fields: { [I.status]: "Done", [I.closedVia]: FROM, [I.closedOn]: new Date().toISOString(), [I.notes]: [r.fields[I.notes], `${ddmm()} ${note}`].filter(Boolean).join("\n") } });
   for (const job of live) {
     res.checked++;
     const f = job.fields; const ref = String(f[J.ref] || "").trim(); if (!ref) continue;
-    const id = `CO-${ref}`; seen.add(id);
     const ends = looseEnds(job, invBy.get(job.id) || [], hireBy.get(job.id) || [], stageBy.get(job.id) || []);
-    const have = coByRef.get(id);
-    const owner = PEOPLE.includes(nm(f[J.lead])) ? nm(f[J.lead]) : FALLBACK_OWNER;
     const title = `Close out ${ref} ${String(f[J.site] || "").split(/[,\n]/)[0]}`.trim().slice(0, 120);
     const detail = ends.map((e) => `• ${e}`).join("\n");
-    if (!ends.length) {
-      if (have && nm(have.fields[I.status]) === "Open") { upd.push({ id: have.id, fields: { [I.status]: "Done", [I.closedVia]: FROM, [I.closedOn]: new Date().toISOString(), [I.detail]: "All clear.", [I.notes]: [have.fields[I.notes], `${ddmm()} Close-out check: all clear`].filter(Boolean).join("\n") } }); res.cleared++; }
-      continue;
-    }
-    if (!have) {
-      add.push({ fields: { [I.item]: title, [I.id]: id, [I.owner]: owner, [I.status]: "Open", [I.section]: "This week", [I.detail]: detail, [I.job]: ref, [I.from]: FROM, [I.raised]: today(), [I.token]: token() } });
-      continue;
-    }
-    const h = have.fields; const status = nm(h[I.status]);
-    if (status === "Open") {
-      const fields = {};
-      if (h[I.detail] !== detail) fields[I.detail] = detail;
-      if (h[I.item] !== title) fields[I.item] = title;
-      if (nm(h[I.owner]) !== owner && !h[I.handedFrom]) { fields[I.owner] = owner; fields[I.ownerUser] = null; }
-      if (Object.keys(fields).length) { upd.push({ id: have.id, fields }); res.updated++; }
-    } else if (nm(h[I.closedVia]) === "AI (resolved by email)" || nm(h[I.closedVia]) === FROM || h[I.detail] !== detail) {
-      // closed by the email AI or by this check, or ticked off but the loose ends have changed: bring it back
-      upd.push({ id: have.id, fields: { [I.status]: "Open", [I.closedVia]: null, [I.closedOn]: null, [I.detail]: detail, [I.item]: title, [I.section]: "This week",
-        [I.notes]: [h[I.notes], `${ddmm()} Close-out check: still loose ends`].filter(Boolean).join("\n"), [I.token]: h[I.token] || token() } });
-      res.reopened++;
+    const mine = OWNERS.map((o) => ({ owner: o, id: `CO-${ref}~${o}`, have: coByRef.get(`CO-${ref}~${o}`) }));
+    mine.forEach((m) => seen.add(m.id));
+    const isOpen = (r) => r && nm(r.fields[I.status]) === "Open";
+    if (!ends.length) { for (const m of mine) if (isOpen(m.have)) { closeIt(m.have, "Close-out check: all clear"); res.cleared++; } continue; }
+    // ticked off by a person (not the AI or this check) with the same loose ends: done for everyone
+    const tickedBy = mine.find((m) => m.have && !isOpen(m.have) && ![FROM, "AI (resolved by email)"].includes(nm(m.have.fields[I.closedVia])) && m.have.fields[I.detail] === detail);
+    if (tickedBy) { for (const m of mine) if (isOpen(m.have)) closeIt(m.have, `Close-out check: ticked off by ${tickedBy.owner}`); continue; }
+    for (const m of mine) {
+      if (!m.have) { add.push({ fields: { [I.item]: title, [I.id]: m.id, [I.owner]: m.owner, [I.status]: "Open", [I.section]: "This week", [I.detail]: detail, [I.job]: ref, [I.from]: FROM, [I.raised]: today(), [I.token]: token() } }); continue; }
+      const h = m.have.fields;
+      if (isOpen(m.have)) {
+        const fields = {};
+        if (h[I.detail] !== detail) fields[I.detail] = detail;
+        if (h[I.item] !== title) fields[I.item] = title;
+        if (Object.keys(fields).length) { upd.push({ id: m.have.id, fields }); res.updated++; }
+      } else {
+        upd.push({ id: m.have.id, fields: { [I.status]: "Open", [I.closedVia]: null, [I.closedOn]: null, [I.detail]: detail, [I.item]: title, [I.owner]: m.owner, [I.ownerUser]: null, [I.section]: "This week",
+          [I.notes]: [h[I.notes], `${ddmm()} Close-out check: loose ends changed`].filter(Boolean).join("\n"), [I.token]: h[I.token] || token() } });
+        res.reopened++;
+      }
     }
   }
   // CO items for jobs no longer in the list (e.g. Works complete un-ticked, or job lost) are closed
