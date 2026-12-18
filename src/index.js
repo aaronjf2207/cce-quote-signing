@@ -194,18 +194,7 @@ export default {
     const url = new URL(request.url);
     try {
       if (url.pathname === "/health") return health(env);
-      if (url.pathname === "/version") return json({ ok: true, deployedFrom: "github", build: "2026-12-18-rates-1" });
-      if (url.pathname === "/rates-import-now") { // TEMP: one-off rate library import
-        const { RK, RS, RR } = await import("./rates-import.js");
-        const from = Number(url.searchParams.get("from") || 0), n = Math.min(400, Number(url.searchParams.get("n") || 300));
-        const slice = RR.slice(from, from + n); let made = 0;
-        for (let i = 0; i < slice.length; i += 10) {
-          const records = slice.slice(i, i + 10).map((row) => { const f = {}; RK.forEach((k, j) => { let v = row[j]; if (k === "fldjAzypTjbfgPl20") v = RS[v] || undefined; if (v !== null && v !== undefined && v !== "") f[k] = v; }); return { fields: f }; });
-          const r = await at(env, "tbl0H9AzC4X9tS9Y1", { method: "POST", body: JSON.stringify({ records, typecast: true }) });
-          made += (r.records || []).length; await new Promise((ok) => setTimeout(ok, 220));
-        }
-        return json({ ok: true, from, made, total: RR.length });
-      }
+      if (url.pathname === "/version") return json({ ok: true, deployedFrom: "github", build: "2026-12-18-rates-2" });
       if (url.pathname === "/hooks/job-folders") return await handleJobFolders(request, env, { at, json });
       if (url.pathname === "/hooks/job-stages") return await handleStageMoves(request, env, { at, json });
       if (url.pathname === "/admin/folder-cleanup") return await handleFolderCleanup(request, env, { at, json });
