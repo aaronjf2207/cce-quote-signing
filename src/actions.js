@@ -269,7 +269,8 @@ export async function prioritiseWithItems(env, D, person, mail, waiting, activeJ
   const emails = mail.filter((m) => !stillClosed(m.threadId, m.date)).map((m, i) => ({ ...m, ref: `e${i + 1}`, already_item: ownThread.get(m.threadId) || undefined }));
   const waits = waiting.filter((w) => !stillClosed(w.threadId, w.lastSent)).map((w, i) => ({ ...w, ref: `w${i + 1}`, already_item: ownThread.get(w.threadId) || undefined }));
 
-  const openForAi = open.slice(0, 80).map((r) => ({
+  // close-out to-dos (CO-…) are kept up to date by the close-out check, so the email AI leaves them alone
+  const openForAi = open.filter((r) => !String(r.fields[F.id] || "").startsWith("CO-")).slice(0, 80).map((r) => ({
     id: r.fields[F.id], title: r.fields[F.item], detail: r.fields[F.detail] || "", section: SECTION_KEY[sel(r.fields[F.section])] || "today",
     job: r.fields[F.job] || "", notes: r.fields[F.notes] || "", raised: r.fields[F.raised] || "", handed_from: r.fields[F.handedFrom] || "",
     we_replied: String(r.fields[F.threads] || "").split(/\s+/).some((t) => t && handledThreads.has(t)) || undefined,
