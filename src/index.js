@@ -194,7 +194,8 @@ export default {
     const url = new URL(request.url);
     try {
       if (url.pathname === "/health") return health(env);
-      if (url.pathname === "/version") return json({ ok: true, deployedFrom: "github", build: "2026-12-18-closeout" });
+      if (url.pathname === "/version") return json({ ok: true, deployedFrom: "github", build: "2026-12-18-closeout-2" });
+      if (url.pathname === "/co-run-now") { try { return json(await runCloseout(env, { at, json })); } catch (e) { return json({ error: String(e.message || e).slice(0, 300) }); } } // temporary: first run (counts only)
       if (url.pathname === "/hooks/job-folders") return await handleJobFolders(request, env, { at, json });
       if (url.pathname === "/hooks/job-stages") return await handleStageMoves(request, env, { at, json });
       if (url.pathname === "/admin/folder-cleanup") return await handleFolderCleanup(request, env, { at, json });
@@ -217,7 +218,6 @@ export default {
       if (url.pathname === "/chasers/approve") return await handleChaserApprove(request, env, { at, json }, url);
       if (url.pathname === "/admin/chaser-preview") return await handleChaserPreview(request, env, { at, json });
       if (url.pathname === "/hooks/closeout") return await handleCloseoutHook(request, env, { at, json });
-      if (url.pathname === "/closeout-now") { try { return json(await runCloseout(env, { at, json })); } catch (e) { return json({ error: String(e.message || e).slice(0, 300) }); } } // temporary: first run (counts only)
       if (url.pathname === "/hooks/pay-sync") return await handlePaySyncHook(request, env, { at, json });
       if (url.pathname === "/hooks/digest-updates") return await handleDigestUpdatesHook(request, env, { at, json });
       if (url.pathname.startsWith("/d/")) return await handleActionLink(request, env, ctx, url, { at, json, page }, DIGEST_G);
