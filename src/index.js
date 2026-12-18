@@ -16,6 +16,7 @@
 import { handleFileSync, runFileSync } from "./filing.js";
 import { handleDigestAdmin, handleDigestHook, runDailyDigests, handleDigestUpdatesHook, handleDigestTestPage, G as DIGEST_G } from "./digest.js";
 import { handleActionLink, runHandoverEmails, syncOwnerUsers } from "./actions.js";
+import { PAY_BASE, PAY_TABLES, handlePaySyncHook, runPaySync } from "./pay.js";
 import { handleChaserHook, handleChaserPreview, handleChaserApprove, handleChaserSendHook, chasersOn } from "./chaser.js";
 import { handleTrainingSync, runTrainingSync } from "./training.js";
 import { handleGleniganDocs } from "./glenigan.js";
@@ -110,7 +111,7 @@ function b64(bytes) {
 const DIGEST_BASE = "appJqttfaGObbWdsM";
 const DIGEST_TABLES = ["tblMlAgwvgSO8pX1w", "tblUPv7SW8KklKT76", "tblhWgfBq7hzokKxI"];
 async function at(env, path, opts = {}) {
-  const base = DIGEST_TABLES.some((t) => path.startsWith(t)) ? DIGEST_BASE : BASE;
+  const base = DIGEST_TABLES.some((t) => path.startsWith(t)) ? DIGEST_BASE : PAY_TABLES.some((t) => path.startsWith(t)) ? PAY_BASE : BASE;
   const r = await fetch(`https://api.airtable.com/v0/${base}/${path}`, {
     ...opts,
     headers: { Authorization: `Bearer ${env.AIRTABLE_TOKEN}`, "content-type": "application/json", ...(opts.headers || {}) },
@@ -168,6 +169,9 @@ export default {
       if (env.TIMESHEET_MAIL_OFF !== "1" && /^Sun 15:0/.test(n)) ctx.waitUntil(tsMail(env, "sunday"));
       if (env.TIMESHEET_MAIL_OFF !== "1" && /^Mon 12:0/.test(n)) ctx.waitUntil(tsMail(env, "monday")); }
     if (STAGE_FOLDERS_LIVE && env.STAGE_FOLDERS_OFF !== "1" && env.SELF && env.FOLDER_HOOK_KEY) ctx.waitUntil(env.SELF.fetch(new Request("https://internal/hooks/job-stages", { method: "POST", headers: { "x-hook-key": env.FOLDER_HOOK_KEY, "content-type": "application/json" }, body: "{}" })).then(async (r) => console.log("job-stages", r.status, (await r.text()).slice(0, 500))).catch((e) => console.error("job-stages failed", e)));
+    // private pay: copy names and weekly timesheet hours into the CCE Pay base (one way; own request for its own call budget)
+    if (env.PAY_SYNC_OFF !== "1" && env.SELF && env.FOLDER_HOOK_KEY) ctx.waitUntil(env.SELF.fetch(new Request("https://internal/hooks/pay-sync", { method: "POST", headers: { "x-hook-key": env.FOLDER_HOOK_KEY } }))
+      .then(async (r) => { const t = await r.text(); if (r.status !== 200 || /Added":[1-9]|Updated":[1-9]/.test(t)) console.log("pay-sync", r.status, t.slice(0, 300)); }).catch((e) => console.error("pay-sync failed", e)));
     // to-dos: keep each one's Owner User (sign-in) in step with its Owner, so people only see their own
     ctx.waitUntil(syncOwnerUsers(env, { at, json }, DIGEST_G).then((r) => r.fixed && console.log("owner users fixed", r.fixed)).catch((e) => console.error("owner user sync failed", e)));
     // to-dos handed over on the My to-dos page: email the new owner
@@ -184,7 +188,8 @@ export default {
     const url = new URL(request.url);
     try {
       if (url.pathname === "/health") return health(env);
-      if (url.pathname === "/version") return json({ ok: true, deployedFrom: "github", build: "2026-12-17-orders-mailbox-2" });      if (url.pathname === "/hooks/job-folders") return await handleJobFolders(request, env, { at, json });
+      if (url.pathname === "/version") return json({ ok: true, deployedFrom: "github", build: "2026-12-18-pay-sync" });
+      if (url.pathname === "/hooks/job-folders") return await handleJobFolders(request, env, { at, json });
       if (url.pathname === "/hooks/job-stages") return await handleStageMoves(request, env, { at, json });
       if (url.pathname === "/admin/folder-cleanup") return await handleFolderCleanup(request, env, { at, json });
       if (url.pathname === "/hooks/works-complete") return await handleWorksComplete(request, env);
@@ -205,6 +210,8 @@ export default {
       if (url.pathname === "/hooks/chasers-send") return await handleChaserSendHook(request, env, { at, json });
       if (url.pathname === "/chasers/approve") return await handleChaserApprove(request, env, { at, json }, url);
       if (url.pathname === "/admin/chaser-preview") return await handleChaserPreview(request, env, { at, json });
+      if (url.pathname === "/hooks/pay-sync") return await handlePaySyncHook(request, env, { at, json });
+      if (url.pathname === "/pay-sync-now") { try { return json(await runPaySync(env, { at, json })); } catch (e) { return json({ error: String(e.message || e).slice(0, 300) }); } } // temporary: first run + check (counts only)
       if (url.pathname === "/hooks/digest-updates") return await handleDigestUpdatesHook(request, env, { at, json });
       if (url.pathname.startsWith("/d/")) return await handleActionLink(request, env, ctx, url, { at, json, page }, DIGEST_G);
       if (url.pathname === "/admin/job-folders") return await handleRestructure(request, env, { at, json });
